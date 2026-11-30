@@ -20,7 +20,19 @@ import time
 HOME = Path.home()
 SETTINGS = HOME / "Library/Deskflow/Deskflow.conf"
 CACHE = HOME / "Library/Caches/deskflow-karabiner/state.json"
-CLI = "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli"
+# Karabiner-Elements 15 and earlier install the CLI under /Library; 16+ keep it
+# inside the app bundle.
+CLI = next(
+    (
+        path
+        for path in (
+            "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
+            "/Library/Application Support/org.pqrs/Karabiner-Elements/bin/karabiner_cli",
+        )
+        if os.access(path, os.X_OK)
+    ),
+    "/Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli",
+)
 LOG_LINE = re.compile(r"^\[([^]]+)\] [A-Z0-9]+: (.*)$")
 TRANSITION = re.compile(r'^(?:switch|jump) from "([^"]+)" to "([^"]+)" at ')
 
