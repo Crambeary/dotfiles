@@ -134,18 +134,6 @@ hl.bind("SUPER + CTRL + TAB", hl.dsp.focus({ workspace = "previous" }), { descri
 hl.bind("SUPER + PRINT", hl.dsp.exec_cmd("dms ipc call color-picker toggle"), { description = "Toggle color picker" })
 hl.bind("SUPER + CTRL + N", hl.dsp.exec_cmd("dms ipc call night toggle"), { description = "Toggle night light" })
 
--- Dictation toggle from the Mac's MX Master 3 thumb button. Logi Options+ on
--- the Mac sends a bare F18 (set in its settings.db; Spokenly's hotkey on the
--- Mac is F18 too). It has to be a bare key: Options+ sends chords as one
--- software event with modifier flags, and waynergy drops the flags, so a
--- Hyper+G arrived here as a plain "g". Superwhisper's own shortcut is
--- Ctrl+Alt+Shift+D, so type that through the compositor with wtype.
-hl.bind(
-	"F18",
-	hl.dsp.exec_cmd([[sh -c 'command -v wtype >/dev/null && wtype -M ctrl -M alt -M shift -k d -m shift -m alt -m ctrl']]),
-	{ description = "Toggle Superwhisper dictation (Mac thumb button)" }
-)
-
 -- Idle-inhibit ("caffeine") toggle, matching Omarchy's SUPER+CTRL+I slot.
 -- That key was previously "move window to previous workspace" in binds.lua,
 -- but that's a dead duplicate of SUPER+SHIFT+I (same dispatch), so nothing
