@@ -8,3 +8,6 @@
 # for editor type-checking; .chezmoiignore keeps them out of the target too.
 private_dot_config/herdr-app/mods/*/gpui-kit.d.ts
 private_dot_config/herdr-app/mods/*/jsconfig.json
+
+# Python bytecode from running the helper tests
+__pycache__/
