@@ -24,8 +24,8 @@
 .config/alacritty/**
 .config/hypr/hyprsplit/**
 {{ else }}
-# Omarchy-only: the keymap is shifted to match that laptop's Waynergy offset,
-# and input.lua belongs to Omarchy's Hyprland layout.
+# Omarchy-only: other hosts don't use a pinned Waynergy keymap, and input.lua
+# belongs to Omarchy's Hyprland layout.
 .config/waynergy/xkb_keymap
 .config/hypr/input.lua
 {{ end }}
