@@ -1,3 +1,16 @@
+{{- if index . "omarchy" -}}
+host = 192.168.1.172
+port = 24800
+name = omarchy
+xkb_key_offset = 8
+
+[tls]
+enable = true
+tofu = false
+
+[wlr]
+wheel_mult = -1
+{{- else -}}
 host = 10.77.77.1
 port = 24800
 {{- /* Screen name the mac's server config lists for this machine; set
@@ -155,3 +168,4 @@ path = /home/marc/.local/state/waynergy/waynergy.log
 125 = 114
 126 = 116
 127 = 111
+{{- end }}
