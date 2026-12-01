@@ -107,7 +107,9 @@ the gitview and herdr-nvim bundles) is no longer managed here. It lives in
 [herdr-mods](https://github.com/Crambeary/herdr-mods); install it with
 `node install/install.mjs` from a clone of that repo. On the Omarchy laptop
 (`omarchy = true`) chezmoi manages only the Waynergy config, keymap, user unit,
-and `~/.config/hypr/input.lua`. After a first apply there, run
+and `~/.config/hypr/input.lua`. Set `swapMacModifiers = true` under `[data]` in
+`chezmoi.toml` to swap Command and Control, then run `chezmoi apply` and
+`systemctl --user restart waynergy`. After a first apply there, run
 `systemctl --user enable --now waynergy`. `~/.config/waynergy/tls` is not
 tracked, so a fresh install needs its client certificate recreated and trusted
 by the server.

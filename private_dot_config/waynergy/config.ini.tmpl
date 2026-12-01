@@ -11,8 +11,8 @@ tofu = false
 wheel_mult = -1
 
 # Mac server button (mac keycode + 1) = standard XKB keycode, so Hyprland
-# shortcuts and apps see the same keys. xkb_keymap is the stock US layout:
-#   xkbcli compile-keymap --layout us
+# shortcuts and apps see the same keys. xkb_keymap is the stock US layout;
+# chezmoi generates it, and swapMacModifiers there swaps Command and Control.
 [raw-keymap]
 1 = 38 # AC01
 2 = 39 # AC02
