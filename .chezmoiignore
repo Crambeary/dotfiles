@@ -1,12 +1,36 @@
 # Machines with `omarchy = true` under [data] in chezmoi.toml (the Omarchy
-# laptop) manage nothing from chezmoi: the Herdr app there is installed from
-# herdr-mods (https://github.com/Crambeary/herdr-mods).
+# laptop) manage only its Waynergy setup (config, keymap, user unit, and the
+# Hyprland input overrides the reversed wheel depends on) and its Hyprland
+# keybindings. The Herdr app there is installed from herdr-mods
+# (https://github.com/Crambeary/herdr-mods).
+# Never add .config/waynergy/tls: it holds the client private key.
 {{ if index . "omarchy" }}
 *
+!.config
+.config/*
+!.config/waynergy
+.config/waynergy/*
+!.config/waynergy/config.ini
+!.config/waynergy/xkb_keymap
+!.config/hypr
+.config/hypr/*
+!.config/hypr/input.lua
+!.config/hypr/bindings.lua
+!.config/systemd
+.config/systemd/*
+!.config/systemd/user
+.config/systemd/user/*
+!.config/systemd/user/waynergy.service
 # Externals are matched on their own path, not pruned with an ignored parent,
 # so each .chezmoiexternal target needs naming here.
 .config/alacritty/**
 .config/hypr/hyprsplit/**
+{{ else }}
+# Omarchy-only: other hosts don't use a pinned Waynergy keymap, and input.lua
+# and bindings.lua belong to Omarchy's Hyprland layout.
+.config/waynergy/xkb_keymap
+.config/hypr/input.lua
+.config/hypr/bindings.lua
 {{ end }}
 
 .config/nvim/plugin/packer_compiled.lua

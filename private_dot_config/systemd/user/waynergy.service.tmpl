@@ -1,3 +1,18 @@
+{{- if index . "omarchy" -}}
+[Unit]
+Description=waynergy synergy client for wayland
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/waynergy -L info
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
+{{- else -}}
 [Unit]
 Description=waynergy synergy client for wayland
 After=graphical-session.target
@@ -16,3 +31,4 @@ RestartSec=5
 
 [Install]
 WantedBy=graphical-session.target
+{{- end }}

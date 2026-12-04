@@ -1,0 +1,8 @@
+{{- /* Stock US layout. Set swapMacModifiers = true under [data] in
+       chezmoi.toml to swap Command and Control with XKB's own options; the
+       [raw-keymap] table in config.ini stays the same either way. */ -}}
+{{- $options := "" -}}
+{{- if index . "swapMacModifiers" -}}
+{{-   $options = "ctrl:swap_lwin_lctl,ctrl:swap_rwin_rctl" -}}
+{{- end -}}
+{{- output "xkbcli" "compile-keymap" "--layout" "us" "--options" $options -}}
