@@ -28,7 +28,7 @@ env vars unnecessary.
 ```sh
 cd prototypes/gpui-glass-wheel
 RUSTC_BOOTSTRAP=1 RUSTFLAGS="-Zcrate-attr=feature(trim_prefix_suffix,drop_guard)" \
-  cargo run -- [--live] [--at X,Y] [--backdrop glass|blur|plain] [--timeout SECS]
+  cargo run -- [--at X,Y] [--backdrop glass|blur|plain] [--timeout SECS]
 ```
 
 The `RUSTFLAGS` produce harmless "feature declared but not used" warnings. The
@@ -38,8 +38,7 @@ silently renders no text.
 
 - Default is **dry-run**: clicking an action closes the wheel and prints
   `event=action ... mode=dry-run (no events sent)`; no keyboard events are posted.
-- `--live` posts the chord via CGEvent to the session event tap. macOS needs
-  Accessibility permission for the host process. Not exercised in verification.
+- There is **no live mode**; `--live` is rejected. See "Why there is no live mode".
 - `--at X,Y` shows it at a global point (otherwise at the cursor); the window is
   clamped to the display under that point.
 - `--selftest` drives the window with in-process events and prints `CHECK` lines.
@@ -53,8 +52,9 @@ silently renders no text.
 - `placement`: cursor-centred placement clamped to the display. GPUI reports every
   display at origin (0, 0), so true global origins come from `CGDisplayBounds`
   (same space as the cursor and `--at`) and the window origin is made display-relative.
-- `guard`: pure decisions for click-away during the opening grace period (recheck, don't
-  drop) and for live dispatch (emit only if the app that was frontmost at open still is).
+- `guard`: pure decisions for click-away during the opening grace period (dismissal is
+  scheduled for when it ends and cannot be cancelled by re-activation) and for when an
+  action is accepted (not while a dismissal is pending).
 - `platform/macos.rs`: ObjC bridge. `NSGlassEffectView` is looked up at runtime
   so the binary still loads before macOS 26. Fallback chain: glass, then
   `NSVisualEffectView` HUD blur, then a translucent GPUI disc.
@@ -66,18 +66,33 @@ silently renders no text.
   the window's `alphaValue` and resizes the glass view and its corner radius.
 - `NativeView::new` retains the view, so the creation reference is released right after
   the call, on success and on failure.
-- Actions close the window first, then emit the chord after a short delay on a
-  background thread; the panel is non-activating so the original app stays
-  frontmost.
+- An action is only reported and flashed (`event=action ... mode=dry-run`), then the
+  wheel closes. The panel is non-activating, so the original app stays frontmost.
+- `actions::chord_steps` plans the Hammerspoon chords (pure, tested) but nothing posts them.
+
+## Why there is no live mode
+
+An earlier version posted the chord with CGEvent from a background thread, 20 ms apart
+(up to ~140 ms). It checked the frontmost app once before the first event, so a focus
+change mid-chord could deliver later events (for example Return, or the key half of
+Cmd-Shift-2) to a different app, or leave a modifier held down. Making that safe needs
+per-event targeting (for example `CGEventPostToPid`) plus guaranteed modifier release,
+validated end to end without sending keystrokes to unrelated apps. None of that was done,
+so the path was removed rather than guarded. Restoring it is the first launch-integration
+step; until then no action is claimed to work end to end.
 
 ## Evidence
 
 Verified by running on this machine (macOS 26, Darwin 25.6):
 
-- Click-away during the grace period: activating Finder 20 ms and 100 ms after launch (then
-  restoring the previous app) dismissed with `reason=deactivated` at 508 ms and 417 ms
-  (`clickaway_*.txt`), i.e. via the recheck, not lost until the timeout. The exact moment
-  AppKit reported inactivity relative to the grace period was not logged.
+- Startup: in 4 plain launches and the selftest the only activation signal was
+  `active=true` at 12-50 ms, so ordinary nonactivating startup reports no inactive event
+  that a pending dismissal could misfire on.
+- Click-away during the grace period: with Finder activated about 20 ms after launch (then
+  the previous app restored) the log shows `active=false at_ms=34` followed by
+  `dismiss reason=deactivated after_ms=428`, i.e. a pending dismissal executed when the
+  grace ended (`clickaway_0.02.txt`). A 100 ms attempt landed after the grace period
+  (inactive at 1578 ms) and so tests only the ordinary path, not the grace path.
 - `.scratch/evidence/selftest.txt` (`--selftest`): the backdrop is an
   `NSGlassEffectView` (KVO subclass, `isKindOfClass` true) hosted in a
   `GPUIPanel`; hover resolves for all four sectors and the hub through the real
@@ -89,11 +104,14 @@ Verified by running on this machine (macOS 26, Darwin 25.6):
 
 Not verified:
 
-- **Live chord delivery** (`--live`): never run, so no claim that the chord
-  reaches the original app, or on timing.
+- **Any live key delivery**: removed; no key event was ever sent to another app in testing.
+- **Re-activation during a pending dismissal**: the unconditional dismissal and the action
+  block are implemented, and their decisions are unit-tested, but I could not make the
+  nonactivating panel become active again during the grace window, so that exact
+  sequence was not observed at runtime. One plain launch also showed an unexplained
+  `active=false` at 839 ms (a focus change on the machine, cause not established).
 - **Multi-display placement**: only one display is attached here. The global-origin logic is
   unit-tested with synthetic layouts; real secondary-display placement was not observed.
-- **Live dispatch guard**: unit-tested only. Never exercised with `--live`.
 - **Native view release**: reasoned from GPUI's source (it retains); `retainCount` printed by
   `--selftest` (3) is indicative, not proof of balance.
 - Hover highlight, press flash and the dry-run caption were never captured visually.
@@ -115,4 +133,4 @@ Not verified:
 ## Open questions
 
 - Should launch integration be a persistent daemon or spawn-per-invocation?
-- Keep the dry-run default, or mirror the Lua menu and always emit?
+- What targeted-dispatch design (`CGEventPostToPid` with modifier cleanup) should a live mode use?

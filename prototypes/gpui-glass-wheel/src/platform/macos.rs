@@ -1,14 +1,12 @@
 //! macOS native bridge: NSGlassEffectView (via the Objective-C runtime, so the crate
 //! still loads on macOS < 26), cursor position, CGEvent key posting and the
-//! runtime introspection used by `--selftest`.
+//! runtime introspection used by `--selftest`. It deliberately posts no keyboard events.
 use super::Backdrop;
-use crate::actions::KeyStep;
 use objc2::encode::{Encode, Encoding, RefEncode};
 use objc2::msg_send;
 use objc2::runtime::{AnyClass, AnyObject, Bool};
 use std::ffi::{c_void, CStr};
 use std::ptr::{self, NonNull};
-use std::time::Duration;
 
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -54,9 +52,6 @@ unsafe impl RefEncode for CGRect {
 extern "C" {
     fn CGEventCreate(source: *const c_void) -> *mut c_void;
     fn CGEventGetLocation(event: *const c_void) -> CGPoint;
-    fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, down: bool) -> *mut c_void;
-    fn CGEventSetFlags(event: *mut c_void, flags: u64);
-    fn CGEventPost(tap: u32, event: *mut c_void);
     fn CGDisplayBounds(display: u32) -> CGRect;
 }
 #[link(name = "CoreFoundation", kind = "framework")]
@@ -209,25 +204,6 @@ pub fn frontmost_pid() -> Option<i32> {
 
 pub fn own_pid() -> i32 {
     std::process::id() as i32
-}
-
-/// Posts the key steps to the session event tap, `gap_ms` apart. Blocks the caller.
-/// The posting process needs Accessibility permission for the events to be honoured.
-pub fn post_steps_blocking(steps: &[KeyStep], gap_ms: u64) {
-    for (i, s) in steps.iter().enumerate() {
-        if i > 0 {
-            std::thread::sleep(Duration::from_millis(gap_ms));
-        }
-        unsafe {
-            let e = CGEventCreateKeyboardEvent(ptr::null(), s.keycode, s.down);
-            if e.is_null() {
-                continue;
-            }
-            CGEventSetFlags(e, s.flags);
-            CGEventPost(1, e); // kCGSessionEventTap
-            CFRelease(e);
-        }
-    }
 }
 
 unsafe fn cls_name(o: *mut AnyObject) -> String {

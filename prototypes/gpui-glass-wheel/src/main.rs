@@ -14,8 +14,6 @@ glass-wheel: GPUI prototype of the thumb-button radial action wheel (macOS)
 
 USAGE: glass-wheel [OPTIONS]
 
-  --live              emit real key events for the chosen action (default: dry-run,
-                      the action is only reported and shown, nothing is sent)
   --backdrop KIND     glass (default) | blur | plain
   --at X,Y            show at this global point instead of the cursor
   --timeout SECS      auto-dismiss (default 15, 0 = never)
@@ -36,13 +34,13 @@ impl log::Log for StderrLog {
 
 fn main() {
     let _ = log::set_logger(&StderrLog).map(|()| log::set_max_level(log::LevelFilter::Error));
-    let mut cfg = Config { live: false, timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass, target_pid: None };
+    let mut cfg = Config { timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass };
     let mut at: Option<(f32, f32)> = None;
     let mut selftest = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--live" => cfg.live = true,
+            "--live" => return eprintln!("--live was removed: this prototype never sends key events (see README)\n{HELP}"),
             "--selftest" => selftest = true,
             "--backdrop" => {
                 cfg.backdrop = match args.next().as_deref() {
@@ -68,12 +66,8 @@ fn main() {
             other => return eprintln!("unknown option {other}\n{HELP}"),
         }
     }
-    if selftest && cfg.live {
-        return eprintln!("--selftest never combines with --live");
-    }
 
     let before_front = platform::frontmost_pid();
-    cfg.target_pid = before_front;
     gpui_platform::application().run(move |cx: &mut App| {
         // An overlay, not an app: no Dock icon, no menu bar.
         cx.set_activation_policy(ActivationPolicy::Accessory);

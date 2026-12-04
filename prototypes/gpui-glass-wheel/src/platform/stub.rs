@@ -1,5 +1,4 @@
 use super::Backdrop;
-use crate::actions::KeyStep;
 use std::ffi::c_void;
 use std::ptr::NonNull;
 
@@ -9,7 +8,6 @@ pub fn set_backdrop_geometry(_view: NonNull<c_void>, _kind: Backdrop, _diameter:
 pub fn set_window_alpha(_view: NonNull<c_void>, _alpha: f32) {}
 pub fn frontmost_pid() -> Option<i32> { None }
 pub fn own_pid() -> i32 { std::process::id() as i32 }
-pub fn post_steps_blocking(_steps: &[KeyStep], _gap_ms: u64) {}
 pub fn describe_window(_view: NonNull<c_void>) -> Vec<(String, String)> { Vec::new() }
 pub fn post_mouse(_view: NonNull<c_void>, _kind: MouseKind, _x: f32, _y: f32) {}
 #[derive(Clone, Copy, Debug)]

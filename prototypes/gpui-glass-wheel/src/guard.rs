@@ -1,17 +1,17 @@
-//! Pure decisions that keep a live chord from reaching the wrong app and keep a
-//! click-away from being lost during the opening grace period.
+//! Pure decisions for dismissal and for when an action may be accepted.
 use std::time::Duration;
 
-/// What to do when the panel reports it is not active.
+/// What to do when the panel reports an activation change.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Deactivation {
-    /// Still active: nothing to do.
+    /// Active: nothing to do.
     Ignore,
     /// Inactive after the grace period: dismiss now.
     Dismiss,
-    /// Inactive inside the grace period (may be AppKit activation churn): look again
-    /// after this long instead of dropping the signal.
-    Recheck(Duration),
+    /// Inactive inside the grace period: dismissal is now pending and will happen after
+    /// this long **even if the panel is reactivated meanwhile**. Re-activation does not
+    /// cancel a click-away, and no action is accepted while it is pending.
+    DismissAfter(Duration),
 }
 
 pub fn on_activation_change(active: bool, since_open: Duration, grace: Duration) -> Deactivation {
@@ -20,19 +20,15 @@ pub fn on_activation_change(active: bool, since_open: Duration, grace: Duration)
     } else if since_open > grace {
         Deactivation::Dismiss
     } else {
-        // Just past the end of the grace period, so the recheck always dismisses.
-        Deactivation::Recheck(grace - since_open + Duration::from_millis(10))
+        // Just past the end of the grace period.
+        Deactivation::DismissAfter(grace - since_open + Duration::from_millis(10))
     }
 }
 
-/// A live chord is emitted only while the app that was frontmost when the wheel opened
-/// is still frontmost. Unknown on either side, or the wheel's own process taking focus,
-/// means skip: emitting into a different app is worse than dropping the action.
-pub fn may_emit(expected_front: Option<i32>, current_front: Option<i32>, own_pid: i32) -> bool {
-    match (expected_front, current_front) {
-        (Some(e), Some(c)) => e == c && c != own_pid,
-        _ => false,
-    }
+/// An action is accepted only while the wheel is neither finished nor waiting to be
+/// dismissed.
+pub fn actions_allowed(finished: bool, dismiss_pending: bool) -> bool {
+    !finished && !dismiss_pending
 }
 
 #[cfg(test)]
@@ -47,12 +43,9 @@ mod tests {
     }
 
     #[test]
-    fn click_away_inside_grace_is_rechecked_not_lost() {
+    fn click_away_inside_grace_schedules_unconditional_dismissal_after_grace() {
         match on_activation_change(false, Duration::from_millis(100), G) {
-            Deactivation::Recheck(d) => {
-                // The recheck lands after the grace period has ended.
-                assert!(Duration::from_millis(100) + d > G);
-            }
+            Deactivation::DismissAfter(d) => assert!(Duration::from_millis(100) + d > G),
             other => panic!("{other:?}"),
         }
     }
@@ -63,12 +56,10 @@ mod tests {
     }
 
     #[test]
-    fn emit_only_when_original_app_still_frontmost() {
-        assert!(may_emit(Some(10), Some(10), 99));
-        assert!(!may_emit(Some(10), Some(11), 99), "focus moved to another app");
-        assert!(!may_emit(Some(10), Some(99), 99), "focus is on the wheel itself");
-        assert!(!may_emit(Some(99), Some(99), 99), "wheel was opened over itself");
-        assert!(!may_emit(None, Some(10), 99), "unknown original app");
-        assert!(!may_emit(Some(10), None, 99), "unknown current app");
+    fn actions_blocked_while_dismissal_pending_or_finished() {
+        assert!(actions_allowed(false, false));
+        assert!(!actions_allowed(false, true), "pending dismissal must block actions");
+        assert!(!actions_allowed(true, false));
+        assert!(!actions_allowed(true, true));
     }
 }

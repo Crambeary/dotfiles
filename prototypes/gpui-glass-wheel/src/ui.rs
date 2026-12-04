@@ -1,7 +1,7 @@
 //! The GPUI wheel view: a backdrop (native glass when available) with the sector,
 //! hub, icon and label layer drawn by GPUI on top.
-use crate::actions::{chord_steps, ActionId};
-use crate::guard::{may_emit, on_activation_change, Deactivation};
+use crate::actions::ActionId;
+use crate::guard::{actions_allowed, on_activation_change, Deactivation};
 use crate::geometry::{
     hit_test, label_center, open_progress, sector_angles, Target, HUB_RADIUS, OUTER_RADIUS,
     WINDOW_SIZE,
@@ -19,21 +19,13 @@ use std::time::{Duration, Instant};
 
 const OPEN_MS: f32 = 160.0;
 const SEAM_DEG: f32 = 3.0;
-const GAP_MS: u64 = 20;
-/// Close first, then emit, like the Hammerspoon menu (`doAfter(0.05, ...)`).
-const EMIT_DELAY: Duration = Duration::from_millis(50);
 const FLASH: Duration = Duration::from_millis(700);
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// Emit real synthetic key events. Off by default: actions are only demonstrated.
-    pub live: bool,
     /// Auto-dismiss after this long (the Lua menu uses 15 s).
     pub timeout: Option<Duration>,
     pub backdrop: Backdrop,
-    /// Pid of the app that was frontmost when the wheel opened; a live chord is only
-    /// emitted while it is still frontmost.
-    pub target_pid: Option<i32>,
 }
 
 /// Activation changes this soon after opening may be AppKit churn; they are rechecked.
@@ -46,7 +38,6 @@ pub struct Native {
 
 pub struct WheelView {
     focus: FocusHandle,
-    cfg: Config,
     /// What is actually backing the disc (may differ from the request).
     pub backdrop: Backdrop,
     pub native: Option<Native>,
@@ -55,6 +46,9 @@ pub struct WheelView {
     flash: Option<(ActionId, Instant)>,
     /// Set once an action or dismissal has started, so repeated clicks do nothing.
     finished: bool,
+    /// A click-away was seen during the opening grace period; the wheel will be
+    /// dismissed regardless of later re-activation and accepts no action meanwhile.
+    dismiss_pending: bool,
     last_diameter: f32,
     pub events: Vec<String>,
 }
@@ -74,20 +68,20 @@ impl WheelView {
         // Lua menu's click-outside tap. The grace period ignores AppKit's spurious
         // activation churn while the panel is opening.
         cx.observe_window_activation(window, move |this, window, cx| {
-            match on_activation_change(window.is_window_active(), this.opened.elapsed(), ACTIVATION_GRACE) {
+            let active = window.is_window_active();
+            println!("event=activation active={active} at_ms={}", this.opened.elapsed().as_millis());
+            match on_activation_change(active, this.opened.elapsed(), ACTIVATION_GRACE) {
                 Deactivation::Ignore => {}
                 Deactivation::Dismiss => this.dismiss("deactivated", window, cx),
-                Deactivation::Recheck(after) => {
-                    // A click-away during the grace period must not be lost: look
-                    // again once it has ended.
+                Deactivation::DismissAfter(after) => {
+                    if this.dismiss_pending {
+                        return;
+                    }
+                    this.dismiss_pending = true;
                     cx.spawn_in(window, async move |this, cx| {
                         cx.background_executor().timer(after).await;
-                        this.update_in(cx, |this, window, cx| {
-                            if !window.is_window_active() {
-                                this.dismiss("deactivated", window, cx);
-                            }
-                        })
-                        .ok();
+                        // Unconditional: re-activation must not cancel a click-away.
+                        this.update_in(cx, |this, window, cx| this.dismiss("deactivated", window, cx)).ok();
                     })
                     .detach();
                 }
@@ -103,13 +97,13 @@ impl WheelView {
         }
         Self {
             focus,
-            cfg,
             backdrop,
             native,
             hovered: None,
             opened,
             flash: None,
             finished: false,
+            dismiss_pending: false,
             last_diameter: 0.0,
             events: Vec::new(),
         }
@@ -131,52 +125,29 @@ impl WheelView {
             Target::Close => return self.dismiss("close-hub", window, cx),
             Target::Action(id) => id,
         };
-        if self.finished {
+        if !actions_allowed(self.finished, self.dismiss_pending) {
             return;
         }
         self.finished = true;
         let spec = id.spec();
         self.events.push(format!("action:{id:?}"));
-        if self.cfg.live {
-            println!("event=action id={id:?} chord=\"{}\" mode=live", spec.chord_label);
-            // Close first so the original app keeps focus, then emit.
-            window.remove_window();
-            let steps = chord_steps(spec.modifiers, spec.keycode);
-            let expected = self.cfg.target_pid;
-            cx.spawn(async move |_this, cx| {
-                cx.background_executor().timer(EMIT_DELAY).await;
-                cx.background_executor()
-                    .spawn(async move {
-                        // Re-check right before posting: the click-away or a window
-                        // switch may have changed the frontmost app.
-                        let now = platform::frontmost_pid();
-                        if may_emit(expected, now, platform::own_pid()) {
-                            platform::post_steps_blocking(&steps, GAP_MS);
-                        } else {
-                            println!("event=action-skipped reason=frontmost-changed expected={expected:?} now={now:?}");
-                        }
-                    })
-                    .await;
-                cx.update(|cx| cx.quit());
+        // Dry-run only: the action is reported and shown, never sent. See README
+        // ("Why there is no live mode").
+        println!(
+            "event=action id={id:?} chord=\"{}\" mode=dry-run (no events sent)",
+            spec.chord_label
+        );
+        self.flash = Some((id, Instant::now()));
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor().timer(FLASH).await;
+            this.update_in(cx, |_this, window, cx| {
+                window.remove_window();
+                cx.quit();
             })
-            .detach();
-        } else {
-            println!(
-                "event=action id={id:?} chord=\"{}\" mode=dry-run (no events sent)",
-                spec.chord_label
-            );
-            self.flash = Some((id, Instant::now()));
-            cx.notify();
-            cx.spawn_in(window, async move |this, cx| {
-                cx.background_executor().timer(FLASH).await;
-                this.update_in(cx, |_this, window, cx| {
-                    window.remove_window();
-                    cx.quit();
-                })
-                .ok();
-            })
-            .detach();
-        }
+            .ok();
+        })
+        .detach();
     }
 
     fn target_at(&self, position: Point<Pixels>) -> Option<Target> {
@@ -353,13 +324,12 @@ impl Render for WheelView {
         };
 
         let scale = 0.86 + 0.14 * p;
-        let dry = !self.cfg.live;
         let mut labels = Vec::new();
         for id in ActionId::ALL {
             let spec = id.spec();
             let (lx, ly) = label_center(id);
             let flashed = self.flash.is_some_and(|f| f.0 == id);
-            let subtitle: SharedString = if flashed && dry {
+            let subtitle: SharedString = if flashed {
                 format!("dry-run: {}", spec.chord_label).into()
             } else {
                 spec.subtitle.into()
