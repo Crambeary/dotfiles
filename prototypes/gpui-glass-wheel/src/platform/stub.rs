@@ -16,3 +16,4 @@ pub fn set_accepts_mouse_moved(_view: NonNull<c_void>) {}
 pub fn display_global_bounds(_id: u64) -> Option<(f32, f32, f32, f32)> { None }
 pub unsafe fn release_created(_view: NonNull<c_void>) {}
 pub fn retain_count(_view: NonNull<c_void>) -> usize { 0 }
+pub fn configure_panel(_window: &gpui::Window) {}

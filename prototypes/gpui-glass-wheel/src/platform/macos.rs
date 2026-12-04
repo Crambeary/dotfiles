@@ -173,15 +173,30 @@ pub fn set_accepts_mouse_moved(view: NonNull<c_void>) {
         let w: *mut AnyObject = msg_send![v, window];
         if !w.is_null() {
             let _: () = msg_send![w, setAcceptsMouseMovedEvents: Bool::YES];
-            // Drop the rectangular window shadow/plate; the disc is the only visible shape.
-            let _: () = msg_send![w, setHasShadow: Bool::NO];
-            // GPUI creates PopUp panels with the Titled style bit even with no titlebar; that
-            // gives macOS a rounded window plate and a thin top-edge rim highlight (a visible
-            // "square window" behind the disc). Drop it; idempotent, so cheap per frame.
-            let mask: usize = msg_send![w, styleMask];
-            if mask & 1 != 0 {
-                let _: () = msg_send![w, setStyleMask: mask & !1usize];
-            }
+        }
+    }
+}
+
+/// Configure the GPUI panel itself, independent of any backdrop view: no window shadow and
+/// no Titled style bit. GPUI creates PopUp panels with Titled set even with no titlebar,
+/// which gives macOS a rounded window plate and a 1px top-edge rim highlight. The window is
+/// reached through GPUI's own `HasWindowHandle` (AppKit content view -> its window); the
+/// window stays owned by GPUI and only its style mask/shadow flags are touched (nonactivating
+/// and full-size-content bits are preserved). Idempotent, so cheap per frame.
+pub fn configure_panel(window: &gpui::Window) {
+    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    let Ok(handle) = HasWindowHandle::window_handle(window) else { return };
+    let RawWindowHandle::AppKit(h) = handle.as_raw() else { return };
+    unsafe {
+        let v: *mut AnyObject = h.ns_view.as_ptr().cast();
+        let w: *mut AnyObject = msg_send![v, window];
+        if w.is_null() {
+            return;
+        }
+        let _: () = msg_send![w, setHasShadow: Bool::NO];
+        let mask: usize = msg_send![w, styleMask];
+        if mask & 1 != 0 {
+            let _: () = msg_send![w, setStyleMask: mask & !1usize];
         }
     }
 }

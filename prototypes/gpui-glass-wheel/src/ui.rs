@@ -288,6 +288,8 @@ impl Render for WheelView {
         let elapsed = self.opened.elapsed().as_secs_f32() * 1000.0;
         let p = open_progress(elapsed, OPEN_MS);
         let diameter = 2.0 * OUTER_RADIUS * (0.78 + 0.22 * p);
+        // Window-level setup must not depend on a native backdrop (plain / failed native view).
+        platform::configure_panel(window);
         if let Some(n) = &self.native {
             if (diameter - self.last_diameter).abs() > 0.01 {
                 platform::set_backdrop_geometry(n.raw, self.backdrop, diameter);
