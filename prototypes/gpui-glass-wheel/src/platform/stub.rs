@@ -15,3 +15,6 @@ pub fn post_mouse(_view: NonNull<c_void>, _kind: MouseKind, _x: f32, _y: f32) {}
 #[derive(Clone, Copy, Debug)]
 pub enum MouseKind { Move, Down, Up }
 pub fn set_accepts_mouse_moved(_view: NonNull<c_void>) {}
+pub fn display_global_bounds(_id: u64) -> Option<(f32, f32, f32, f32)> { None }
+pub unsafe fn release_created(_view: NonNull<c_void>) {}
+pub fn retain_count(_view: NonNull<c_void>) -> usize { 0 }

@@ -57,6 +57,7 @@ extern "C" {
     fn CGEventCreateKeyboardEvent(source: *const c_void, key: u16, down: bool) -> *mut c_void;
     fn CGEventSetFlags(event: *mut c_void, flags: u64);
     fn CGEventPost(tap: u32, event: *mut c_void);
+    fn CGDisplayBounds(display: u32) -> CGRect;
 }
 #[link(name = "CoreFoundation", kind = "framework")]
 extern "C" {
@@ -82,9 +83,39 @@ pub fn cursor_location() -> Option<(f32, f32)> {
     }
 }
 
+/// Global bounds of a display in CG space (points, origin top-left of the primary
+/// display, may be negative). GPUI's own `Display::bounds()` is always at (0, 0).
+/// `id` is GPUI's `DisplayId` as `u64`, which on macOS is the `CGDirectDisplayID`.
+pub fn display_global_bounds(id: u64) -> Option<(f32, f32, f32, f32)> {
+    let id = u32::try_from(id).ok()?;
+    let r = unsafe { CGDisplayBounds(id) };
+    (r.size.w > 0.0 && r.size.h > 0.0)
+        .then_some((r.origin.x as f32, r.origin.y as f32, r.size.w as f32, r.size.h as f32))
+}
+
+/// Drops the +1 reference `make_backdrop` returned. `NativeView::new` takes its own
+/// retain, so the creator's reference must be released or the view leaks.
+///
+/// # Safety
+/// `view` must be the pointer from `make_backdrop`, released at most once, and only
+/// after `NativeView::new` has been called with it.
+pub unsafe fn release_created(view: NonNull<c_void>) {
+    let v: *mut AnyObject = view.as_ptr().cast();
+    let _: () = msg_send![v, release];
+}
+
+/// Objective-C retain count (indicative only; used by `--selftest`).
+pub fn retain_count(view: NonNull<c_void>) -> usize {
+    unsafe {
+        let v: *mut AnyObject = view.as_ptr().cast();
+        msg_send![v, retainCount]
+    }
+}
+
 /// Creates the backdrop view. `Glass` falls back to `Blur` when the class is missing
 /// (macOS < 26). Returns `None` for `Plain` or if no native class exists.
-/// The caller hands the +1 pointer to `NativeView::new`.
+/// The pointer is owned (+1); the caller passes it to `NativeView::new` (which retains
+/// for itself) and then calls `release_created` exactly once.
 pub fn make_backdrop(prefer: Backdrop, diameter: f32) -> Option<(NonNull<c_void>, Backdrop)> {
     unsafe {
         if prefer == Backdrop::Plain {

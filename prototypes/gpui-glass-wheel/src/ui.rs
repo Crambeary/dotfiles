@@ -1,6 +1,7 @@
 //! The GPUI wheel view: a backdrop (native glass when available) with the sector,
 //! hub, icon and label layer drawn by GPUI on top.
 use crate::actions::{chord_steps, ActionId};
+use crate::guard::{may_emit, on_activation_change, Deactivation};
 use crate::geometry::{
     hit_test, label_center, open_progress, sector_angles, Target, HUB_RADIUS, OUTER_RADIUS,
     WINDOW_SIZE,
@@ -30,7 +31,13 @@ pub struct Config {
     /// Auto-dismiss after this long (the Lua menu uses 15 s).
     pub timeout: Option<Duration>,
     pub backdrop: Backdrop,
+    /// Pid of the app that was frontmost when the wheel opened; a live chord is only
+    /// emitted while it is still frontmost.
+    pub target_pid: Option<i32>,
 }
+
+/// Activation changes this soon after opening may be AppKit churn; they are rechecked.
+const ACTIVATION_GRACE: Duration = Duration::from_millis(400);
 
 pub struct Native {
     pub handle: NativeView,
@@ -67,8 +74,23 @@ impl WheelView {
         // Lua menu's click-outside tap. The grace period ignores AppKit's spurious
         // activation churn while the panel is opening.
         cx.observe_window_activation(window, move |this, window, cx| {
-            if !window.is_window_active() && this.opened.elapsed() > Duration::from_millis(400) {
-                this.dismiss("deactivated", window, cx);
+            match on_activation_change(window.is_window_active(), this.opened.elapsed(), ACTIVATION_GRACE) {
+                Deactivation::Ignore => {}
+                Deactivation::Dismiss => this.dismiss("deactivated", window, cx),
+                Deactivation::Recheck(after) => {
+                    // A click-away during the grace period must not be lost: look
+                    // again once it has ended.
+                    cx.spawn_in(window, async move |this, cx| {
+                        cx.background_executor().timer(after).await;
+                        this.update_in(cx, |this, window, cx| {
+                            if !window.is_window_active() {
+                                this.dismiss("deactivated", window, cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .detach();
+                }
             }
         })
         .detach();
@@ -99,7 +121,7 @@ impl WheelView {
         }
         self.finished = true;
         self.events.push(format!("dismiss:{why}"));
-        println!("event=dismiss reason={why}");
+        println!("event=dismiss reason={why} after_ms={}", self.opened.elapsed().as_millis());
         window.remove_window();
         cx.quit();
     }
@@ -120,10 +142,20 @@ impl WheelView {
             // Close first so the original app keeps focus, then emit.
             window.remove_window();
             let steps = chord_steps(spec.modifiers, spec.keycode);
+            let expected = self.cfg.target_pid;
             cx.spawn(async move |_this, cx| {
                 cx.background_executor().timer(EMIT_DELAY).await;
                 cx.background_executor()
-                    .spawn(async move { platform::post_steps_blocking(&steps, GAP_MS) })
+                    .spawn(async move {
+                        // Re-check right before posting: the click-away or a window
+                        // switch may have changed the frontmost app.
+                        let now = platform::frontmost_pid();
+                        if may_emit(expected, now, platform::own_pid()) {
+                            platform::post_steps_blocking(&steps, GAP_MS);
+                        } else {
+                            println!("event=action-skipped reason=frontmost-changed expected={expected:?} now={now:?}");
+                        }
+                    })
                     .await;
                 cx.update(|cx| cx.quit());
             })

@@ -50,7 +50,11 @@ silently renders no text.
 - `geometry`: hit testing of the ring and hub, sector angles, easing.
 - `actions`: action table and chord planning (modifiers down, key down/up with
   cumulative flags, modifiers up in reverse).
-- `placement`: cursor-centred placement clamped to the display.
+- `placement`: cursor-centred placement clamped to the display. GPUI reports every
+  display at origin (0, 0), so true global origins come from `CGDisplayBounds`
+  (same space as the cursor and `--at`) and the window origin is made display-relative.
+- `guard`: pure decisions for click-away during the opening grace period (recheck, don't
+  drop) and for live dispatch (emit only if the app that was frontmost at open still is).
 - `platform/macos.rs`: ObjC bridge. `NSGlassEffectView` is looked up at runtime
   so the binary still loads before macOS 26. Fallback chain: glass, then
   `NSVisualEffectView` HUD blur, then a translucent GPUI disc.
@@ -60,6 +64,8 @@ silently renders no text.
   above the native view so mouse events reach GPUI rather than the glass.
 - Native views ignore GPUI opacity and transforms, so the open animation fades
   the window's `alphaValue` and resizes the glass view and its corner radius.
+- `NativeView::new` retains the view, so the creation reference is released right after
+  the call, on success and on failure.
 - Actions close the window first, then emit the chord after a short delay on a
   background thread; the panel is non-activating so the original app stays
   frontmost.
@@ -68,6 +74,10 @@ silently renders no text.
 
 Verified by running on this machine (macOS 26, Darwin 25.6):
 
+- Click-away during the grace period: activating Finder 20 ms and 100 ms after launch (then
+  restoring the previous app) dismissed with `reason=deactivated` at 508 ms and 417 ms
+  (`clickaway_*.txt`), i.e. via the recheck, not lost until the timeout. The exact moment
+  AppKit reported inactivity relative to the grace period was not logged.
 - `.scratch/evidence/selftest.txt` (`--selftest`): the backdrop is an
   `NSGlassEffectView` (KVO subclass, `isKindOfClass` true) hosted in a
   `GPUIPanel`; hover resolves for all four sectors and the hub through the real
@@ -81,6 +91,11 @@ Not verified:
 
 - **Live chord delivery** (`--live`): never run, so no claim that the chord
   reaches the original app, or on timing.
+- **Multi-display placement**: only one display is attached here. The global-origin logic is
+  unit-tested with synthetic layouts; real secondary-display placement was not observed.
+- **Live dispatch guard**: unit-tested only. Never exercised with `--live`.
+- **Native view release**: reasoned from GPUI's source (it retains); `retainCount` printed by
+  `--selftest` (3) is indicative, not proof of balance.
 - Hover highlight, press flash and the dry-run caption were never captured visually.
 - The open animation was not captured as video; only final frames.
 - macOS < 26 fallbacks (selected by code, not tested on such a system) and any

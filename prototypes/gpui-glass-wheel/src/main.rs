@@ -1,6 +1,6 @@
 use gpui_glass_wheel::actions::ActionId;
 use gpui_glass_wheel::geometry::{label_center, WINDOW_SIZE};
-use gpui_glass_wheel::placement::{place, Rect};
+use gpui_glass_wheel::placement::{global_rects, place, Rect};
 use gpui_glass_wheel::platform::{self, Backdrop, MouseKind};
 use gpui_glass_wheel::ui::{Config, Native, WheelView};
 use gpui::{
@@ -36,7 +36,7 @@ impl log::Log for StderrLog {
 
 fn main() {
     let _ = log::set_logger(&StderrLog).map(|()| log::set_max_level(log::LevelFilter::Error));
-    let mut cfg = Config { live: false, timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass };
+    let mut cfg = Config { live: false, timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass, target_pid: None };
     let mut at: Option<(f32, f32)> = None;
     let mut selftest = false;
     let mut args = std::env::args().skip(1);
@@ -73,19 +73,26 @@ fn main() {
     }
 
     let before_front = platform::frontmost_pid();
+    cfg.target_pid = before_front;
     gpui_platform::application().run(move |cx: &mut App| {
         // An overlay, not an app: no Dock icon, no menu bar.
         cx.set_activation_policy(ActivationPolicy::Accessory);
 
         let cursor = at.or_else(platform::cursor_location).unwrap_or((400.0, 300.0));
         let displays: Vec<_> = cx.displays();
-        let rects: Vec<Rect> = displays
+        // GPUI reports every display at origin (0, 0); take the real global origins from
+        // CoreGraphics, the same space as the cursor and `--at`.
+        let sizes: Vec<(u64, (f32, f32))> = displays
             .iter()
             .map(|d| {
                 let b = d.bounds();
-                Rect { x: f32::from(b.origin.x), y: f32::from(b.origin.y), w: f32::from(b.size.width), h: f32::from(b.size.height) }
+                (u64::from(d.id()), (f32::from(b.size.width), f32::from(b.size.height)))
             })
             .collect();
+        let rects: Vec<Rect> = global_rects(&sizes, platform::display_global_bounds);
+        for (i, r) in rects.iter().enumerate() {
+            println!("event=display index={i} id={} global={:.0},{:.0} {:.0}x{:.0}", sizes[i].0, r.x, r.y, r.w, r.h);
+        }
         let Some((idx, (ox, oy))) = place(cursor, &rects, WINDOW_SIZE) else {
             return eprintln!("no displays");
         };
@@ -116,8 +123,12 @@ fn main() {
                 move |window, cx| {
                     let (native, kind) = match platform::make_backdrop(cfg2.backdrop, 292.0) {
                         Some((raw, kind)) => {
-                            // SAFETY: `raw` is a fresh NSView with no superview; GPUI takes over.
-                            match unsafe { NativeView::new(raw, window, cx) } {
+                            // SAFETY: `raw` is a fresh +1 NSView with no superview.
+                            let made = unsafe { NativeView::new(raw, window, cx) };
+                            // NativeView::new retains for itself; drop our creation
+                            // reference on success and on failure alike.
+                            unsafe { platform::release_created(raw) };
+                            match made {
                                 Ok(handle) => (Some(Native { handle, raw }), kind),
                                 Err(e) => {
                                     eprintln!("native view unavailable: {e}");
@@ -159,6 +170,7 @@ async fn run_selftest(view_handle: WindowHandle<WheelView>, before_front: Option
             println!("CHECK native_view=none");
             return cx.update(|cx| cx.quit());
         };
+        println!("CHECK backdrop_retain_count_after_release={}", platform::retain_count(raw));
         for (k, v) in platform::describe_window(raw) {
             println!("CHECK {k}={v}");
         }
