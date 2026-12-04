@@ -11,6 +11,10 @@ require("hs.ipc") -- lets the `hs` CLI inspect and reload this config
 hs.autoLaunch(true)
 hs.accessibilityState(true)
 
+-- Load lazily-initialised extensions now. Their first use inside the F18 tap callback is
+-- slow enough for macOS to give up on the tap and deliver that F18 to the front app.
+require("hs.task"); require("hs.alert"); require("hs.application"); require("hs.settings")
+
 local KEY_F18 = 79 -- kVK_F18
 local GAP = 0.02
 
@@ -164,10 +168,17 @@ local function showMenu()
   menu:show(0.14)
 end
 
--- Optional native wheel (prototypes/gpui-glass-wheel, dry-run preview only).
+-- Optional native wheel (prototypes/gpui-glass-wheel).
 -- Opt in per machine with a local, uncommitted setting; nothing here names a path:
 --   hs -c 'hs.settings.set("glassWheel.path", "/path/to/glass-wheel")'
 -- Opt out:  hs -c 'hs.settings.set("glassWheel.path", nil)'
+-- Shortcuts are a second, separate opt-in. Without it the wheel is a labelled PREVIEW
+-- that sends nothing:
+--   hs -c 'hs.settings.set("glassWheel.send", true)'    -- send for real
+--   hs -c 'hs.settings.set("glassWheel.send", nil)'     -- back to preview
+-- Sending needs Accessibility permission and a known front app; otherwise it stays a
+-- preview and says why. The chord goes to the app that was frontmost when F18 opened,
+-- re-verified before every key event (see glass_wheel.lua).
 -- With no setting, a missing binary, a failed launch, or a wheel that does not report
 -- ready in time, F18 shows the Lua menu above. See glass_wheel.lua for the rules.
 local glassWheel = require("glass_wheel")
@@ -180,6 +191,18 @@ local wheel = glassWheel.new({
   closeMenu = closeMenu,
   showMenu = showMenu,
   log = print,
+  sendStatus = function()
+    if hs.settings.get("glassWheel.send") ~= true then return false end
+    if not hs.accessibilityState() then return false, "Accessibility permission missing" end
+    return true
+  end,
+  frontmost = function()
+    local app = hs.application.frontmostApplication()
+    if not app then return nil end
+    return { pid = app:pid(), bundle = app:bundleID() }
+  end,
+  post = function(key, isDown) hs.eventtap.event.newKeyEvent(key, isDown):post() end,
+  notify = function(msg) hs.alert.show(msg, 2) end,
 })
 
 local swallowing = false

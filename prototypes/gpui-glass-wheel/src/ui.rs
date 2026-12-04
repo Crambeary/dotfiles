@@ -26,6 +26,9 @@ pub struct Config {
     /// Auto-dismiss after this long (the Lua menu uses 15 s).
     pub timeout: Option<Duration>,
     pub backdrop: Backdrop,
+    /// Report the chosen action as `event=choose id=<wire>` for the launcher to deliver.
+    /// The binary never sends key events itself. Without this it is a dry-run preview.
+    pub emit: bool,
 }
 
 /// Activation changes this soon after opening may be AppKit churn; they are rechecked.
@@ -50,6 +53,7 @@ pub struct WheelView {
     /// dismissed regardless of later re-activation and accepts no action meanwhile.
     dismiss_pending: bool,
     last_diameter: f32,
+    emit: bool,
     pub events: Vec<String>,
 }
 
@@ -105,6 +109,7 @@ impl WheelView {
             finished: false,
             dismiss_pending: false,
             last_diameter: 0.0,
+            emit: cfg.emit,
             events: Vec::new(),
         }
     }
@@ -131,12 +136,16 @@ impl WheelView {
         self.finished = true;
         let spec = id.spec();
         self.events.push(format!("action:{id:?}"));
-        // Dry-run only: the action is reported and shown, never sent. See README
-        // ("Why there is no live mode").
-        println!(
-            "event=action id={id:?} chord=\"{}\" mode=dry-run (no events sent)",
-            spec.chord_label
-        );
+        // This process never sends key events. With --emit it reports the choice once
+        // (`finished` guards that) and the launcher validates and delivers it after exit.
+        if self.emit {
+            println!("event=choose id={}", id.wire());
+        } else {
+            println!(
+                "event=action id={id:?} chord=\"{}\" mode=dry-run (no events sent)",
+                spec.chord_label
+            );
+        }
         self.flash = Some((id, Instant::now()));
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
@@ -331,7 +340,7 @@ impl Render for WheelView {
             let spec = id.spec();
             let (lx, ly) = label_center(id);
             let flashed = self.flash.is_some_and(|f| f.0 == id);
-            let subtitle: SharedString = if flashed {
+            let subtitle: SharedString = if flashed && !self.emit {
                 format!("dry-run: {}", spec.chord_label).into()
             } else {
                 spec.subtitle.into()
@@ -408,8 +417,8 @@ impl Render for WheelView {
                     )
                     .children(labels)
                     .child(close)
-                    .child(
-                        // Always-visible marker in the hub: this build never sends keystrokes.
+                    .children((!self.emit).then(|| {
+                        // Dry-run marker in the hub: nothing is sent unless --emit is used.
                         div()
                             .absolute()
                             .left(px(WINDOW_SIZE / 2.0 - 30.0))
@@ -421,8 +430,8 @@ impl Render for WheelView {
                             .text_size(px(8.5))
                             .font_weight(FontWeight::BOLD)
                             .text_color(hsla(0.12, 0.95, 0.65, 0.95))
-                            .child("PREVIEW"),
-                    ),
+                            .child("PREVIEW")
+                    })),
             )
     }
 }

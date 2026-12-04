@@ -52,6 +52,21 @@ impl ActionId {
         ActionId::TextSniper,
     ];
 
+    /// Stable id on the launcher protocol (`event=choose id=<wire>`).
+    pub fn wire(self) -> &'static str {
+        match self {
+            ActionId::Spokenly => "spokenly",
+            ActionId::QuickSend => "quicksend",
+            ActionId::Cancel => "cancel",
+            ActionId::TextSniper => "textsniper",
+        }
+    }
+
+    /// Strict inverse of `wire`: exact lowercase match only.
+    pub fn from_wire(s: &str) -> Option<ActionId> {
+        ActionId::ALL.into_iter().find(|id| id.wire() == s)
+    }
+
     pub fn spec(self) -> ActionSpec {
         match self {
             ActionId::Spokenly => ActionSpec {
@@ -129,6 +144,16 @@ mod tests {
                 assert_eq!(downs, ups, "{id:?} key {key}");
             }
             assert_eq!(steps.last().unwrap().flags, 0, "{id:?} leaves modifiers held");
+        }
+    }
+
+    #[test]
+    fn wire_ids_round_trip_and_reject_everything_else() {
+        for id in ActionId::ALL {
+            assert_eq!(ActionId::from_wire(id.wire()), Some(id));
+        }
+        for bad in ["", "Spokenly", "spokenly ", " cancel", "quick-send", "enter", "cancel\n"] {
+            assert_eq!(ActionId::from_wire(bad), None, "{bad:?}");
         }
     }
 

@@ -17,6 +17,7 @@ USAGE: glass-wheel [OPTIONS]
   --backdrop KIND     glass (default) | blur | plain
   --at X,Y            show at this global point instead of the cursor
   --timeout SECS      auto-dismiss (default 15, 0 = never)
+  --emit              print `event=choose id=<id>` for the launcher to deliver (default: dry-run)
   --selftest          drive the wheel with in-process events and print CHECK lines
   -h, --help
 ";
@@ -47,17 +48,18 @@ fn fail(msg: &str) -> ! {
 
 fn main() {
     let _ = log::set_logger(&StderrLog).map(|()| log::set_max_level(log::LevelFilter::Error));
-    let mut cfg = Config { timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass };
+    let mut cfg = Config { timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass, emit: false };
     let mut at: Option<(f32, f32)> = None;
     let mut selftest = false;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "--live" => {
-                eprintln!("--live was removed: this prototype never sends key events (see README)\n{HELP}");
+                eprintln!("--live was removed: this binary never sends key events; use --emit and let the launcher deliver (see README)\n{HELP}");
                 std::process::exit(2);
             }
             "--selftest" => selftest = true,
+            "--emit" => cfg.emit = true,
             "--backdrop" => {
                 cfg.backdrop = match args.next().as_deref() {
                     Some("glass") => Backdrop::Glass,

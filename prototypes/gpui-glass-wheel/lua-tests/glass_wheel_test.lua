@@ -13,7 +13,9 @@ local function harness(opts)
   opts = opts or {}
   local h = { menus = 0, closes = 0, tasks = {}, timers = {}, now = 0, menu = opts.menuOpen or false,
               path = opts.path == nil and "/bin/wheel" or opts.path, fileOk = opts.fileOk ~= false,
-              startOk = opts.startOk ~= false, logs = {}, kills = {}, order = {} }
+              startOk = opts.startOk ~= false, logs = {}, kills = {}, order = {},
+              posts = {}, notes = {}, front = { pid = 1, bundle = "app.target" },
+              send = opts.send, sendWhy = opts.sendWhy, onPost = opts.onPost }
   local d = {
     settingsPath = function() return h.path end,
     fileOk = function() return h.fileOk end,
@@ -45,6 +47,13 @@ local function harness(opts)
       for _, t in ipairs(h.tasks) do if t.running and not t.killed then h.menuOverLive = true end end
     end,
     log = function(m) h.logs[#h.logs + 1] = m end,
+    sendStatus = function() if h.send then return true end return false, h.sendWhy end,
+    frontmost = function() return h.front end,
+    post = function(key, down)
+      h.posts[#h.posts + 1] = key .. (down and "+" or "-")
+      if h.onPost then h.onPost(h, #h.posts) end
+    end,
+    notify = function(m) h.notes[#h.notes + 1] = m end,
   }
   h.wheel = G.new(d)
   function h.advance(sec) -- step the clock so timers re-armed by callbacks also fire
@@ -172,6 +181,132 @@ hd, sw, press = G.f18Decision(true, false, false, false)
 check("stray F18 up passes through", not hd and not sw and not press)
 hd, sw, press = G.f18Decision(false, true, false, false)
 check("other keys untouched", not hd and not press)
+
+-- ---- shortcut delivery -----------------------------------------------------
+local function seq(h2) return table.concat(h2.posts, " ") end
+local CHORDS = {
+  spokenly = "cmd+ alt+ shift+ d+ d- shift- alt- cmd-",
+  quicksend = "return+ return-",
+  cancel = "escape+ escape-",
+  textsniper = "cmd+ shift+ 2+ 2- shift- cmd-",
+}
+for id, want in pairs(CHORDS) do
+  h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+  check(id .. ": launched with --emit and timeout", t.args[1] == "--timeout" and t.args[3] == "--emit")
+  t.stream(READY); t.stream("event=choose id=" .. id .. "\n")
+  check(id .. ": nothing sent while the wheel is still open", #h.posts == 0)
+  t.exit(0); h.advance(2)
+  check(id .. ": exact chord, once", seq(h) == want)
+  check(id .. ": no notification, slot free", #h.notes == 0 and not h.wheel.active())
+end
+-- preview (send off): no --emit, nothing sent, no notice when merely disabled
+h = harness(); h.wheel.press(); t = h.tasks[1]
+t.stream("event=choose id=cancel\n"); t.exit(0); h.advance(2)
+check("send disabled: no --emit, choice ignored, silent", #t.args == 2 and #h.posts == 0 and #h.notes == 0)
+-- permission missing: preview with a reason
+h = harness({ sendWhy = "Accessibility permission missing" }); h.wheel.press(); t = h.tasks[1]
+t.stream("event=choose id=cancel\n"); t.exit(0); h.advance(2)
+check("no permission: preview only, reason shown, nothing sent",
+  #t.args == 2 and #h.posts == 0 and #h.notes == 1 and h.notes[1]:find("Accessibility", 1, true))
+-- no target app
+h = harness({ send = true }); h.front = nil; h.wheel.press(); t = h.tasks[1]
+t.stream("event=choose id=cancel\n"); t.exit(0); h.advance(2)
+check("no front app at open: preview only, nothing sent", #t.args == 2 and #h.posts == 0 and #h.notes == 1)
+
+-- rejected messages
+local function sendLines(lines, code)
+  local h2 = harness({ send = true }); h2.wheel.press(); local t2 = h2.tasks[1]
+  t2.stream(READY)
+  for _, l in ipairs(lines) do t2.stream(l) end
+  t2.exit(code or 0); h2.advance(2)
+  return h2
+end
+check("duplicate identical choice: nothing sent", #sendLines({ "event=choose id=cancel\n", "event=choose id=cancel\n" }).posts == 0)
+check("conflicting choices: nothing sent", #sendLines({ "event=choose id=cancel\n", "event=choose id=spokenly\n" }).posts == 0)
+local bads = { "event=choose id=Cancel\n", "event=choose id=cancel \n", "event=choose id=enter\n", "event=choose id=\n",
+  "event=choose\n", "event=chooseid=cancel\n", "event=choose id=cancel extra\n", "event=choose id=cancel;d\n",
+  "xevent=choose id=cancel\n" }
+for _, b in ipairs(bads) do
+  local h2 = sendLines({ b })
+  check("malformed " .. b:gsub("\n", "\\n") .. ": nothing sent", #h2.posts == 0)
+end
+h = sendLines({ "event=choose id=cancel" }) -- no newline: incomplete
+check("unterminated line is not honoured", #h.posts == 0)
+h = sendLines({ "event=choose id=can", "cel\n" })
+check("line split across chunks is reassembled", seq(h) == CHORDS.cancel)
+h = sendLines({ string.rep("x", 600) })
+check("oversize unterminated output rejects", #h.posts == 0)
+h = sendLines({ "event=choose id=cancel\n", string.rep("y", 600) })
+check("oversize junk after a good choice rejects", #h.posts == 0)
+check("malformed message is reported", #sendLines({ "event=choose id=zzz\n" }).notes == 1)
+check("nonzero exit with a choice: nothing sent", #sendLines({ "event=choose id=cancel\n" }, 101).posts == 0)
+check("startup failure with a choice: nothing sent, fallback only",
+  (function() local h2 = sendLines({ "event=choose id=cancel\n" }, SF); return #h2.posts == 0 and h2.menus == 1 end)())
+
+-- close / dismissal / cancellation sends nothing
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]; t.stream(READY); t.exit(0); h.advance(2)
+check("dismissal (exit 0, no choice): nothing sent", #h.posts == 0 and #h.notes == 0 and not h.wheel.active())
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]; t.stream(READY)
+t.stream("event=choose id=cancel\n"); h.wheel.press(); t.exit(15); h.advance(2)
+check("F18 closes the wheel after a choice: choice dropped", #h.posts == 0)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]; h.advance(3.5)
+t.stream("event=choose id=cancel\n"); t.exit(SF); h.advance(2)
+check("fallback instance never sends", #h.posts == 0)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=cancel\n"); t.exit(0); t.stream("event=choose id=cancel\n"); h.advance(2)
+check("duplicate arriving after the exit callback: rejects everything", #h.posts == 0 and #h.notes == 1)
+-- exit arrives first, choice chunk shortly after (within SETTLE)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY); t.exit(0); t.stream("event=choose id=cancel\n"); h.advance(2)
+check("choice chunk arriving just after the exit callback still counts", seq(h) == CHORDS.cancel)
+-- F18 presses during settle/dispatch are ignored; afterwards a new wheel opens
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0)
+h.wheel.press(); h.wheel.press()
+check("F18 during settle opens nothing", #h.tasks == 1)
+h.advance(0.07)
+h.wheel.press()
+check("F18 mid-chord opens nothing", #h.tasks == 1 and #h.posts < 8)
+h.advance(2)
+check("chord completed", seq(h) == CHORDS.spokenly)
+h.wheel.press()
+check("F18 after the chord opens a new wheel", #h.tasks == 2)
+
+-- target validation
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=cancel\n"); h.front = { pid = 2, bundle = "app.other" }; t.exit(0); h.advance(2)
+check("focus changed before dispatch: nothing sent, user told", #h.posts == 0 and #h.notes == 1)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=cancel\n"); h.front = { pid = 1, bundle = "app.other" }; t.exit(0); h.advance(2)
+check("same pid, different bundle: rejected", #h.posts == 0)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=cancel\n"); h.front = nil; t.exit(0); h.advance(2)
+check("no front app at dispatch: rejected", #h.posts == 0 and #h.notes == 1)
+-- focus changes DURING a chord, at every step boundary: stops, releases what is held
+for stepAt = 1, 7 do
+  h = harness({ send = true, onPost = function(hh, n) if n == stepAt then hh.front = { pid = 9, bundle = "app.other" } end end })
+  h.wheel.press(); t = h.tasks[1]
+  t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0); h.advance(2)
+  local downs, ups = {}, {}
+  for _, p in ipairs(h.posts) do
+    local k, d = p:sub(1, -2), p:sub(-1)
+    if d == "+" then downs[k] = (downs[k] or 0) + 1 else ups[k] = (ups[k] or 0) + 1 end
+  end
+  local balanced = true
+  for k, c in pairs(downs) do if ups[k] ~= c then balanced = false end end
+  check("focus change after event " .. stepAt .. ": stops, every key released",
+    #h.posts >= stepAt and balanced and #h.notes == 1 and not h.wheel.active())
+  check("focus change after event " .. stepAt .. ": no event beyond the release",
+    #h.posts <= stepAt + stepAt) -- at most the keys held so far are released
+end
+h = harness({ send = true, onPost = function(hh, n) if n == 3 then error("tap died") end end })
+h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0); h.advance(2)
+check("post error mid-chord: aborts, releases held keys, informs",
+  #h.notes == 1 and not h.wheel.active() and h.posts[#h.posts] == "cmd-")
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
+t.stream(READY .. "event=choose id=cancel\n"); t.exit(0); h.advance(2)
+check("slot free after dispatch: new press opens a wheel", (function() h.wheel.press(); return #h.tasks == 2 end)())
 
 print(string.format("%d checks, %d failed", total, fails))
 os.exit(fails == 0 and 0 or 1)

@@ -38,7 +38,10 @@ silently renders no text.
 
 - Default is **dry-run**: clicking an action closes the wheel and prints
   `event=action ... mode=dry-run (no events sent)`; no keyboard events are posted.
-- There is **no live mode**; `--live` is rejected. See "Why there is no live mode".
+- `--emit` (used by the Hammerspoon launcher when `glassWheel.send` is on): clicking an action
+  prints exactly one `event=choose id=<spokenly|quicksend|cancel|textsniper>` line, flashes,
+  and exits 0. **The binary never sends keys**; the launcher validates the line and delivers
+  the chord. `--live` stays rejected. See "Shortcut delivery".
 - `--at X,Y` shows it at a global point (otherwise at the cursor); the window is
   clamped to the display under that point.
 - `--selftest` drives the window with in-process events and prints `CHECK` lines.
@@ -101,20 +104,40 @@ The path lives in Hammerspoon's preferences, never in a committed file. Remote
   the window's `alphaValue` and resizes the glass view and its corner radius.
 - `NativeView::new` retains the view, so the creation reference is released right after
   the call, on success and on failure.
-- An action is only reported and flashed (`event=action ... mode=dry-run`), then the
-  wheel closes. The panel is non-activating, so the original app stays frontmost.
-- `actions::chord_steps` plans the Hammerspoon chords (pure, tested) but nothing posts them.
+- Without `--emit` an action is only reported and flashed (`event=action ... mode=dry-run`,
+  hub labelled PREVIEW); with `--emit` it prints the `choose` line and the PREVIEW label is
+  hidden. The panel is non-activating, so the original app stays frontmost.
+- `actions::chord_steps` plans the chords (pure, tested); `ActionId::wire`/`from_wire` are the
+  strict protocol ids. Nothing in this crate posts key events.
 
-## Why there is no live mode
+## Shortcut delivery
 
-An earlier version posted the chord with CGEvent from a background thread, 20 ms apart
-(up to ~140 ms). It checked the frontmost app once before the first event, so a focus
-change mid-chord could deliver later events (for example Return, or the key half of
-Cmd-Shift-2) to a different app, or leave a modifier held down. Making that safe needs
-per-event targeting (for example `CGEventPostToPid`) plus guaranteed modifier release,
-validated end to end without sending keystrokes to unrelated apps. None of that was done,
-so the path was removed rather than guarded. Restoring it is the first launch-integration
-step; until then no action is claimed to work end to end.
+Opt-in and separate from the wheel itself: `hs -c 'hs.settings.set("glassWheel.send", true)'`
+(`nil` returns to the labelled PREVIEW). Rules, implemented in `dot_hammerspoon/glass_wheel.lua`:
+
+- The app frontmost when F18 opens is the target (pid + bundle id captured then). The wheel is
+  nonactivating, so it stays frontmost.
+- The chord is posted by Hammerspoon after the wheel has exited 0, **re-verifying the target
+  before every key event**. If focus moved, the chord stops, every key still held is
+  released, and an alert says so. Nothing is posted if the target changed before step 1.
+- The choice must be exactly one complete, whitelisted `event=choose` line; duplicates,
+  malformed/oversize output, a close/F18-cancel, a fallback, or a non-zero exit send nothing.
+- Sending needs Accessibility permission and a known front app; otherwise the wheel is a
+  PREVIEW and an alert says why. F18 presses are ignored while a choice settles/dispatches.
+- Posting is global (`hs.eventtap.event:post()`), not `post(app)`: a process-targeted event
+  bypasses other processes' global event taps and hotkeys, so it can never trigger Spokenly's
+  or TextSniper's hotkeys. The per-step target check is what bounds the risk.
+  Residual risk: focus can still move within one 20 ms gap between a check and its post.
+
+Controlled test app: `qa/keyrecorder.swift` (build with `swiftc -O`) records every key event
+and activation change it receives; a second instance is the decoy.
+
+## Why `--live` is still rejected
+
+An earlier version posted the chord from the binary on a background thread and checked the
+frontmost app once, so a mid-chord focus change could leak later events or leave a modifier
+held. Delivery now lives in the launcher with the per-step check above, and the binary stays
+unable to send input.
 
 ## Evidence
 
@@ -139,7 +162,9 @@ Verified by running on this machine (macOS 26, Darwin 25.6):
 
 Not verified:
 
-- **Any live key delivery**: removed; no key event was ever sent to another app in testing.
+- **Real Spokenly / TextSniper behaviour, physical thumb button and mouse**: the chords were
+  verified at the posting layer only (a Hammerspoon tap swallowed the hotkey keys so no real
+  app reacted); the exact modifier/key sequence was observed, not the apps' response.
 - **Re-activation during a pending dismissal**: the unconditional dismissal and the action
   block are implemented, and their decisions are unit-tested, but I could not make the
   nonactivating panel become active again during the grace window, so that exact
@@ -167,4 +192,5 @@ Not verified:
 ## Open questions
 
 - Should launch integration be a persistent daemon or spawn-per-invocation?
-- What targeted-dispatch design (`CGEventPostToPid` with modifier cleanup) should a live mode use?
+- Should the per-step check become a stricter single-post chord (all events with flags in one tick) to
+  close the residual 20 ms gap, at the cost of apps that need spaced modifier events?
