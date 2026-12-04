@@ -24,3 +24,6 @@ if [[ -n $SSH_AUTH_SOCK && ! -S $SSH_AUTH_SOCK ]] && (( $+commands[systemctl] ))
 	unset _live_sock
 fi
 export PATH="$HOME/.local/share/mise/shims:$PATH"
+
+# Disable T3 Code product analytics and relay tracing.
+export T3CODE_TELEMETRY_ENABLED=false
