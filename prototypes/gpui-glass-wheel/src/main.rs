@@ -40,7 +40,10 @@ fn main() {
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--live" => return eprintln!("--live was removed: this prototype never sends key events (see README)\n{HELP}"),
+            "--live" => {
+                eprintln!("--live was removed: this prototype never sends key events (see README)\n{HELP}");
+                std::process::exit(2);
+            }
             "--selftest" => selftest = true,
             "--backdrop" => {
                 cfg.backdrop = match args.next().as_deref() {
