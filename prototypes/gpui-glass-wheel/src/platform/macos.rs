@@ -175,6 +175,13 @@ pub fn set_accepts_mouse_moved(view: NonNull<c_void>) {
             let _: () = msg_send![w, setAcceptsMouseMovedEvents: Bool::YES];
             // Drop the rectangular window shadow/plate; the disc is the only visible shape.
             let _: () = msg_send![w, setHasShadow: Bool::NO];
+            // GPUI creates PopUp panels with the Titled style bit even with no titlebar; that
+            // gives macOS a rounded window plate and a thin top-edge rim highlight (a visible
+            // "square window" behind the disc). Drop it; idempotent, so cheap per frame.
+            let mask: usize = msg_send![w, styleMask];
+            if mask & 1 != 0 {
+                let _: () = msg_send![w, setStyleMask: mask & !1usize];
+            }
         }
     }
 }
@@ -245,6 +252,9 @@ pub fn describe_window(view: NonNull<c_void>) -> Vec<(String, String)> {
         out.push(("window_opaque".into(), opaque.as_bool().to_string()));
         out.push(("window_visible".into(), vis.as_bool().to_string()));
         out.push(("window_alpha".into(), format!("{alpha:.2}")));
+        out.push(("window_style_mask".into(), format!("{mask:#x}")));
+        let has_shadow: Bool = msg_send![w, hasShadow];
+        out.push(("window_has_shadow".into(), has_shadow.as_bool().to_string()));
         out.push(("window_nonactivating_mask".into(), ((mask & (1 << 7)) != 0).to_string()));
         out.push(("window_frame_bottom_left".into(), fmt_rect(frame)));
         out.push(("backdrop_frame_in_superview".into(), fmt_rect(vframe)));
