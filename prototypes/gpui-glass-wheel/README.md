@@ -53,10 +53,16 @@ its own launch so stale callbacks cannot touch a newer wheel:
 - An open Lua menu is closed first; with no setting, a missing file or a failed start, F18
   shows the Lua menu.
 - The wheel prints `event=ready` once its window exists. No ready line within 3 s, or an exit
-  (any code) before ready, terminates the process and shows the Lua menu once.
-- A second press closes the wheel (no stacking); presses while it is closing are ignored
-  (SIGKILL after 2 s). Key-repeat is ignored. F18 down/up stay swallowed.
-- Exit after ready is a normal close and never falls back.
+  before ready, makes the launcher fall back to the Lua menu once. After an exit it waits 0.3 s
+  first, because Hammerspoon may deliver the last stdout chunk after the exit callback.
+- Termination is SIGTERM (`hs.task:terminate`; `hs.task` has no kill9). The Lua menu appears
+  only after the exit callback confirms the process is gone. If SIGTERM is ignored, after 2 s
+  the launcher runs `/bin/kill -KILL <pid>` on that task's own pid (only while `isRunning`),
+  retries after 2 s, and shows the Lua menu once SIGKILL is sent. The launch slot is held until
+  the exit callback, so wheels never overlap; while a SIGKILLed child is still unreaped, F18
+  shows only the Lua menu.
+- A second press closes the wheel; presses while it is closing are ignored. Key-repeat is
+  ignored. F18 down/up stay swallowed. Exit after ready is a normal close.
 
 Dry-run only: the hub shows PREVIEW and actions print `mode=dry-run`. Tests with fake tasks
 and a manual clock: `luajit prototypes/gpui-glass-wheel/lua-tests/glass_wheel_test.lua`.
