@@ -9,6 +9,7 @@ local M = {}
 M.READY_TIMEOUT = 3 -- seconds to wait for the wheel's `event=ready` line
 M.RETRY_AFTER = 2 -- seconds between repeated SIGTERMs to an unresponsive child
 M.READY_MARKER = "event=ready"
+M.STARTUP_FAILURE = 70 -- the binary's explicit "failed before showing a window" exit code
 
 -- Facts about hs.task (installed docs, plus a probe on this machine):
 --  * methods used: start and terminate (SIGTERM, owned task only). No numeric-pid
@@ -18,9 +19,17 @@ M.READY_MARKER = "event=ready"
 --    guaranteed to occur (probe: silent child produced no such call) and the exit callback's
 --    stdout is empty when a stream callback is set. So the stream cannot decide an exit.
 --
--- Contract with the wheel binary instead: exit code 0 means the window was shown and then
--- closed (Escape, action, timeout). Every failure before showing exits nonzero. So an exit is
--- a startup failure only when the code is nonzero AND no ready line was seen.
+-- Contract with the wheel binary (exit status is the one lifecycle signal that is reliable
+-- whatever order the exit callback and stream chunks arrive in):
+--   0   window was shown and closed          -> normal close, no fallback
+--   70  explicit pre-window startup failure  -> fallback at the verified exit
+--   any other code or signal (panic, crash)  -> ambiguous: log only, NO menu, because a
+--       crash of a wheel that was shown (its ready line may arrive after the exit callback)
+--       must not open an actionable menu under the cursor.
+-- A wheel that never reports ready within READY_TIMEOUT while still running is terminated
+-- (SIGTERM, owned task) and the fallback opens only after the confirmed exit.
+-- Unsupported edge: a crash before the window exists is ambiguous and shows nothing; the
+-- next F18 press simply launches again.
 
 -- Pure decision for the F18 event tap.
 -- Returns handled (swallow the event), swallowing (new state), press (open/close).
@@ -90,10 +99,14 @@ function M.new(deps)
       if mine then cur = nil end
       if inst.closing then return end -- deliberate close
       if inst.fellBack then showFallback(inst); return end -- exit now verified
-      if inst.ready or code == 0 then return end -- window was shown; normal close
+      if code == 0 then return end -- window was shown and closed
+      if code ~= M.STARTUP_FAILURE then -- ambiguous crash: never open a menu
+        deps.log(string.format("glass-wheel exited abnormally (%s): %s; no fallback",
+          tostring(code), tostring(stderr)))
+        return
+      end
       inst.fellBack = true
-      deps.log(string.format("glass-wheel exited (%s) before ready: %s; falling back to Lua menu",
-        tostring(code), tostring(stderr)))
+      deps.log("glass-wheel startup failure: " .. tostring(stderr) .. "; falling back to Lua menu")
       showFallback(inst)
     end
     local function onOutput(_, out) -- task is nil for a final chunk

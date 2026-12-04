@@ -52,11 +52,13 @@ its own launch so stale callbacks cannot touch a newer wheel:
 
 - An open Lua menu is closed first; with no setting, a missing file or a failed start, F18
   shows the Lua menu.
-- The wheel prints `event=ready` once its window exists. Exit codes are a contract: 0 only
-  after the window was shown and closed, nonzero for every startup failure. An exit that is
-  nonzero and had no ready line falls back to the Lua menu once, at the verified exit. Exit 0
-  or any exit after ready is a normal close, never a fallback. (`hs.task` documents a final
-  nil-task stream call, but it was not observed here, so the launcher does not wait on one.)
+- The wheel prints `event=ready` once its window exists. Exit status is the only lifecycle
+  signal that is reliable whatever order the exit callback and stream chunks arrive in:
+  `0` = window shown and closed (no fallback); `70` = explicit pre-window startup failure
+  (no displays, `open_window` failed): the Lua menu opens at the verified exit; any other code
+  or signal (panic, crash) is ambiguous: logged only, **no menu**, so a crashed shown wheel
+  whose ready line arrives after the exit callback never opens an actionable menu. Unsupported
+  edge: a crash before the window exists shows nothing; the next F18 press relaunches.
 - No ready line within 3 s: SIGTERM, then the Lua menu once the exit callback confirms.
 - Termination is only SIGTERM through the owned `hs.task` (no pid-based kill: PID reuse makes
   that unsafe). SIGTERM is re-sent every 2 s and on each F18 press. **Limitation:** a child

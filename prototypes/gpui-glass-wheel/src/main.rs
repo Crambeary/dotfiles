@@ -32,8 +32,14 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
-/// Exit-code contract with the Hammerspoon launcher: 0 means the window was shown and then
-/// closed; every failure before showing exits nonzero.
+/// Exit-code contract with the Hammerspoon launcher (dot_hammerspoon/glass_wheel.lua):
+///  * 0  : the window was shown and then closed.
+///  * 70 : explicit pre-window startup failure (no displays, open_window failed). Only this
+///         code makes the launcher open its fallback menu.
+///  * 2  : bad arguments (a usage bug, not a startup failure).
+///  * anything else (panic 101, signals, ...): ambiguous crash; the launcher opens nothing.
+const EXIT_STARTUP_FAILURE: i32 = 70;
+
 fn fail(msg: &str) -> ! {
     eprintln!("{msg}");
     std::process::exit(2);
@@ -99,7 +105,7 @@ fn main() {
         }
         let Some((idx, (ox, oy))) = place(cursor, &rects, WINDOW_SIZE) else {
             eprintln!("no displays");
-            std::process::exit(1);
+            std::process::exit(EXIT_STARTUP_FAILURE);
         };
         println!("event=place cursor={:.0},{:.0} display={idx} origin={ox:.0},{oy:.0}", cursor.0, cursor.1);
         let bounds = Bounds {
@@ -152,7 +158,7 @@ fn main() {
                 Ok(handle) => run_selftest(handle, before_front, cx).await,
                 Err(e) => {
                     eprintln!("open_window failed: {e}");
-                    std::process::exit(1);
+                    std::process::exit(EXIT_STARTUP_FAILURE);
                 }
             })
             .detach();
@@ -162,7 +168,7 @@ fn main() {
                 Ok(_) => println!("event=ready"),
                 Err(e) => {
                     eprintln!("open_window failed: {e}");
-                    std::process::exit(1);
+                    std::process::exit(EXIT_STARTUP_FAILURE);
                 }
             })
             .detach();

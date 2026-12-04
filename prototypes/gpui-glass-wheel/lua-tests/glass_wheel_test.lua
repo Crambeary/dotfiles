@@ -86,20 +86,32 @@ h = harness(); h.wheel.press(); t = h.tasks[1]
 t.stream("event=re"); t.stream("ady\n"); h.advance(10)
 check("split ready marker detected", h.menus == 0)
 
--- ---- exit decisions (contract: exit 0 == window was shown and closed) -------
+-- ---- exit decisions (contract: 0 closed, 70 startup failure, other = ambiguous) --
+local SF = G.STARTUP_FAILURE
 h = harness(); h.wheel.press(); t = h.tasks[1]
 t.exit(0); t.stream(READY)   -- final chunk long after the exit callback: still nothing
 h.advance(5)
 check("exit 0: normal close, never a fallback, even with late/absent ready", h.menus == 0 and not h.wheel.active())
 h = harness(); h.wheel.press(); t = h.tasks[1]
-t.exit(1)
-check("nonzero exit before ready: fallback right at the verified exit", h.menus == 1 and not h.wheel.active())
+t.exit(SF)
+check("explicit startup failure (70): fallback at the verified exit", h.menus == 1 and not h.wheel.active())
 t.stream(READY); h.advance(5)
-check("late ready chunk (beyond any timer) after a nonzero exit adds nothing", h.menus == 1)
-h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); t.exit(1)
-check("nonzero exit after ready (crash while shown): no fallback", h.menus == 0)
-h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(2.5); t.exit(2)
-check("failure after 2s before ready falls back", h.menus == 1)
+check("late ready chunk after startup failure adds nothing", h.menus == 1)
+h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(2.5); t.exit(SF)
+check("startup failure after 2s before ready still falls back", h.menus == 1)
+-- crash of a shown wheel whose ready line is delivered only after the exit callback
+h = harness(); h.wheel.press(); t = h.tasks[1]
+t.exit(101); h.advance(5); t.stream(READY); h.advance(5)
+check("nonzero crash, ready delivered after exit (beyond any grace): no menu", h.menus == 0 and not h.wheel.active())
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); t.exit(101)
+check("nonzero crash after ready: no menu", h.menus == 0)
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(1)
+check("ambiguous exit before ready (not 70): no menu, slot cleared, relaunch allowed",
+  h.menus == 0 and not h.wheel.active())
+h.wheel.press()
+check("next press relaunches after an ambiguous crash", #h.tasks == 2)
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(-9) -- signal-style code
+check("signal exit: no menu", h.menus == 0)
 h = harness(); h.wheel.press(); t = h.tasks[1]
 check("launch uses only start/terminate/isRunning (fake would raise otherwise)", h.wheel.active())
 
@@ -145,7 +157,7 @@ h.advance(10)
 check("stale callbacks/timers do not touch the new wheel", h.menus == 0 and new.terminated == 0 and h.wheel.active())
 
 -- ---- fallback menu then press ----------------------------------------------
-h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(1); h.advance(0.5)
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(SF); h.advance(0.5)
 h.wheel.press()
 check("press with fallback menu open closes it, no new wheel", h.closes == 1 and #h.tasks == 1)
 
