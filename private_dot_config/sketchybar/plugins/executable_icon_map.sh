@@ -3,6 +3,21 @@
 ### START-OF-ICON-MAP
 function __icon_map() {
     case "$1" in
+   "T3 Code" | "T3 Code (Alpha)" | "T3 Code (Beta)" | "T3 Code (Nightly)")
+        icon_result=":t3_code:"
+        ;;
+   "Orca")
+        icon_result=$'\356\277\277' # U+EFFF, Orca logo in Marc SketchyBar App Icons
+        ;;
+   "Rex" | "Rex Beta" | "Rex Server")
+        icon_result=":rex:"
+        ;;
+   "Herdr")
+        icon_result=":herdr:"
+        ;;
+   "Zen" | "Zen Browser" | "Twilight")
+        icon_result=":zen_browser:"
+        ;;
    "Live")
         icon_result=":ableton:"
         ;;
