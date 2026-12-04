@@ -351,7 +351,7 @@ impl Render for WheelView {
         let close = div()
             .absolute()
             .left(px(WINDOW_SIZE / 2.0 - 20.0))
-            .top(px(WINDOW_SIZE / 2.0 - 17.0))
+            .top(px(WINDOW_SIZE / 2.0 - 21.0))
             .w(px(40.0))
             .h(px(34.0))
             .flex()
@@ -405,7 +405,22 @@ impl Render for WheelView {
                             .size_full(),
                     )
                     .children(labels)
-                    .child(close),
+                    .child(close)
+                    .child(
+                        // Always-visible marker in the hub: this build never sends keystrokes.
+                        div()
+                            .absolute()
+                            .left(px(WINDOW_SIZE / 2.0 - 30.0))
+                            .top(px(WINDOW_SIZE / 2.0 + 12.0))
+                            .w(px(60.0))
+                            .flex()
+                            .justify_center()
+                            .font_family("Helvetica Neue")
+                            .text_size(px(8.5))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(hsla(0.12, 0.95, 0.65, 0.95))
+                            .child("PREVIEW"),
+                    ),
             )
     }
 }

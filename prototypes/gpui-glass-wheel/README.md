@@ -2,8 +2,8 @@
 
 Standalone Mac-first GPUI prototype of the Hammerspoon thumb-button radial menu
 (`dot_hammerspoon`), using a real `NSGlassEffectView` as the wheel's backdrop.
-It is a prototype: nothing here is wired into Hammerspoon, login items or
-chezmoi targets (`.chezmoiignore` skips `prototypes/`).
+It is a prototype: `prototypes/` is not deployed by chezmoi (`.chezmoiignore`) and
+nothing is a login item. The only integration is the opt-in F18 launcher below.
 
 Four actions, one per quadrant:
 
@@ -43,6 +43,24 @@ silently renders no text.
   clamped to the display under that point.
 - `--selftest` drives the window with in-process events and prints `CHECK` lines.
 - `cargo test` runs the pure-logic tests.
+
+## F18 launcher (Hammerspoon, opt-in, local only)
+
+`dot_hammerspoon/init.lua` `showWheel()` runs on the existing F18 tap. It launches
+`glass-wheel --timeout 15` only when a local setting names a binary; with no setting, a
+missing file, or a failed launch/early nonzero exit it shows the Lua menu instead. F18
+down/up are still swallowed, key-repeat is ignored, and a second press while the wheel
+is open closes it instead of stacking another. Dry-run only: the hub shows PREVIEW and
+actions print `mode=dry-run`.
+
+```sh
+cargo build   # binary: <CARGO_TARGET_DIR>/debug/glass-wheel
+hs -c 'hs.settings.set("glassWheel.path", "/abs/path/to/glass-wheel")'   # enable
+hs -c 'hs.settings.set("glassWheel.path", nil)'                          # disable
+```
+
+The path lives in Hammerspoon's preferences, never in a committed file. Remote
+(Deskflow/Hyprland) F18 is unaffected: the tap only sees F18 while the cursor is on the Mac.
 
 ## Design
 
@@ -122,9 +140,8 @@ Not verified:
 
 ## Limitations
 
-- No global F18/thumb-button capture, and no launch integration: this is a
-  manual invocation. A follow-on would have Hammerspoon spawn the binary at the
-  cursor.
+- F18 launch is spawn-per-press (no daemon); the debug binary starts in well under a second
+  but was not tuned. Real thumb-button hardware was not exercised, only a synthetic F18.
 - Outside-click dismissal relies on app deactivation, not a global mouse tap.
 - `Accessory` activation policy can flash the Dock briefly on launch.
 - Glass tint and style are eyeballed, not matched to the Lua menu's colours.

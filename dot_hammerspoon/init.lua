@@ -164,6 +164,45 @@ local function showMenu()
   menu:show(0.14)
 end
 
+-- Optional native wheel (prototypes/gpui-glass-wheel, dry-run preview only).
+-- Opt in per machine with a local, uncommitted setting; nothing here names a path:
+--   hs -c 'hs.settings.set("glassWheel.path", "/path/to/glass-wheel")'
+-- Opt out:  hs -c 'hs.settings.set("glassWheel.path", nil)'
+-- With no setting, a missing/non-executable binary, or a launch that fails, F18 shows
+-- the Lua menu above. A second press while the wheel is open closes it instead of
+-- stacking another one.
+local wheelTask
+local wheelTerminated = false
+
+local function showWheel()
+  if wheelTask and wheelTask:isRunning() then
+    wheelTerminated = true
+    wheelTask:terminate()
+    return
+  end
+  local path = hs.settings.get("glassWheel.path")
+  if type(path) ~= "string" or hs.fs.attributes(path, "mode") ~= "file" then
+    showMenu()
+    return
+  end
+  local startedAt = hs.timer.secondsSinceEpoch()
+  wheelTerminated = false
+  local task
+  task = hs.task.new(path, function(exitCode, _, stderr)
+    if wheelTask == task then wheelTask = nil end
+    if wheelTerminated or exitCode == 0 then return end
+    print(string.format("glass-wheel exited %s after %.2fs: %s; falling back to Lua menu",
+      tostring(exitCode), hs.timer.secondsSinceEpoch() - startedAt, tostring(stderr)))
+    if hs.timer.secondsSinceEpoch() - startedAt < 2 then showMenu() end
+  end, { "--timeout", "15" })
+  if task and task:start() then
+    wheelTask = task
+  else
+    print("glass-wheel failed to launch; falling back to Lua menu")
+    showMenu()
+  end
+end
+
 local swallowing = false
 
 thumbButtonTap = hs.eventtap.new(
@@ -172,7 +211,7 @@ thumbButtonTap = hs.eventtap.new(
     if event:getKeyCode() ~= KEY_F18 then return false end
     if event:getType() == hs.eventtap.event.types.keyDown then
       if event:getProperty(hs.eventtap.event.properties.keyboardEventAutorepeat) == 0 then
-        showMenu()
+        showWheel()
       end
       swallowing = true
       return true
