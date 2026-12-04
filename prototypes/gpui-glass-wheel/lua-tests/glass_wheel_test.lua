@@ -1,6 +1,5 @@
 -- Run: luajit prototypes/gpui-glass-wheel/lua-tests/glass_wheel_test.lua  (or `nvim -l`)
--- The fake task exposes ONLY the hs.task methods the launcher may use (start, terminate,
--- isRunning, pid); calling anything else (e.g. kill9) raises, like the real object.
+-- The fake task exposes ONLY the hs.task methods the launcher may use (start, terminate); calling anything else (kill9, pid, ...) raises, like the real object.
 package.path = "dot_hammerspoon/?.lua;../../dot_hammerspoon/?.lua;" .. package.path
 local G = require("glass_wheel")
 
@@ -25,7 +24,6 @@ local function harness(opts)
       function api.start() t.running = h.startOk; return h.startOk and api or nil end
       function api.terminate() t.terminated = t.terminated + 1; return api end
       function api.isRunning() return t.running end
-      function api.pid() return t.nextpid end
       t.api = api
       -- helpers a test uses to play the OS / Hammerspoon
       function t.exit(code, out) t.running = false; onExit(code, out or "", "") end
@@ -39,9 +37,6 @@ local function harness(opts)
       h.timers[#h.timers + 1] = tm
       return tm
     end,
-    forceKill = function(api)
-      h.kills[#h.kills + 1] = api.pid()
-    end,
     menuOpen = function() return h.menu end,
     closeMenu = function() h.menu = false; h.closes = h.closes + 1 end,
     showMenu = function()
@@ -52,19 +47,22 @@ local function harness(opts)
     log = function(m) h.logs[#h.logs + 1] = m end,
   }
   h.wheel = G.new(d)
-  function h.advance(sec)
-    h.now = h.now + sec
-    table.sort(h.timers, function(a, b) return a.at < b.at end)
-    for _, tm in ipairs(h.timers) do
-      if not tm.dead and not tm.fired and tm.at <= h.now then tm.fired = true; tm.fn() end
+  function h.advance(sec) -- step the clock so timers re-armed by callbacks also fire
+    local target = h.now + sec
+    while h.now < target do
+      h.now = math.min(h.now + 0.25, target)
+      table.sort(h.timers, function(a, b) return a.at < b.at end)
+      for _, tm in ipairs(h.timers) do
+        if not tm.dead and not tm.fired and tm.at <= h.now then tm.fired = true; tm.fn() end
+      end
     end
   end
   return h
 end
 local READY = "event=backdrop x\nevent=ready\n"
-local GRACE = G.EXIT_GRACE + 0.01
 
 -- ---- setup paths -----------------------------------------------------------
+local n
 local h = harness({ path = false }); h.wheel.press()
 check("missing setting shows Lua menu", h.menus == 1 and #h.tasks == 0)
 h = harness({ fileOk = false }); h.wheel.press()
@@ -88,67 +86,51 @@ h = harness(); h.wheel.press(); t = h.tasks[1]
 t.stream("event=re"); t.stream("ady\n"); h.advance(10)
 check("split ready marker detected", h.menus == 0)
 
--- ---- finding 3: output arriving around the exit callback -------------------
+-- ---- exit decisions (contract: exit 0 == window was shown and closed) -------
 h = harness(); h.wheel.press(); t = h.tasks[1]
-t.exit(0)                    -- exit callback first ...
-t.stream(READY)              -- ... final stream chunk after it, task == nil
-h.advance(GRACE)
-check("ready line after exit callback: normal close, no fallback", h.menus == 0 and not h.wheel.active())
+t.exit(0); t.stream(READY)   -- final chunk long after the exit callback: still nothing
+h.advance(5)
+check("exit 0: normal close, never a fallback, even with late/absent ready", h.menus == 0 and not h.wheel.active())
 h = harness(); h.wheel.press(); t = h.tasks[1]
-t.exit(0, READY); h.advance(GRACE)
-check("ready line only in exit stdout: no fallback", h.menus == 0)
-h = harness(); h.wheel.press(); t = h.tasks[1]
-t.exit(0); h.advance(GRACE)
-check("exit 0, never ready: fallback once", h.menus == 1 and not h.wheel.active())
-h.advance(10)
-check("no second fallback", h.menus == 1)
-h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(2.5); t.exit(1); 
-check("exit decision waits for the grace period", h.menus == 0)
-h.advance(GRACE)
+t.exit(1)
+check("nonzero exit before ready: fallback right at the verified exit", h.menus == 1 and not h.wheel.active())
+t.stream(READY); h.advance(5)
+check("late ready chunk (beyond any timer) after a nonzero exit adds nothing", h.menus == 1)
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); t.exit(1)
+check("nonzero exit after ready (crash while shown): no fallback", h.menus == 0)
+h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(2.5); t.exit(2)
 check("failure after 2s before ready falls back", h.menus == 1)
-h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(0); h.wheel.press()
-check("press during exit grace is ignored", #h.tasks == 1 and h.menus == 0)
+h = harness(); h.wheel.press(); t = h.tasks[1]
+check("launch uses only start/terminate/isRunning (fake would raise otherwise)", h.wheel.active())
 
--- ---- finding 2: fallback waits for verified exit ---------------------------
+-- ---- fallback waits for verified exit; unresponsive child, no force kill ----
 h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(G.READY_TIMEOUT + 0.1)
-check("ready timeout terminates but does not show the menu yet", t.terminated == 1 and h.menus == 0 and h.wheel.active())
-t.stream(READY)  -- slow wheel becomes ready while dying: still falls back, nothing shows after
-t.exit(15)
-check("menu shown only after exit is verified", h.menus == 1 and not h.menuOverLive and not h.wheel.active())
-h.advance(10)
-check("late timers add nothing after fallback", h.menus == 1)
-h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(G.READY_TIMEOUT + 0.1); h.wheel.press()
-check("press while fallback pending is ignored", #h.tasks == 1 and h.menus == 0)
-
--- ---- finding 1: forced termination without kill9, slot kept until exit ------
-h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(G.READY_TIMEOUT + 0.1)
-h.advance(G.KILL_AFTER + 0.1)
-check("unresponsive process gets SIGKILL via forceKill of its own pid", #h.kills == 1 and h.kills[1] == t.nextpid)
-check("fallback shows after SIGKILL even before reap", h.menus == 1)
-check("slot retained until verified exit", h.wheel.active())
-h.wheel.press()  -- closes the menu
-h.wheel.press()  -- must not launch a second wheel (or loop) while the first is unreaped
-check("no overlapping launch while unreaped", #h.tasks == 1)
-h.advance(G.KILL_AFTER + 0.1)
-check("SIGKILL retried while still unreaped", #h.kills == 2)
-t.exit(9)
-check("exit frees the slot, no extra menu", not h.wheel.active() and h.menus >= 1)
-h.menu = false; h.wheel.press()
-check("new launch allowed after verified exit", #h.tasks == 2)
--- deliberate close of a wedged ready wheel
-h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); h.wheel.press()
-check("second press terminates ready wheel", t.terminated == 1 and h.menus == 0)
-h.advance(G.KILL_AFTER + 0.1)
-check("wedged closing wheel is SIGKILLed", #h.kills == 1)
+check("ready timeout: SIGTERM only, no menu yet, slot held", t.terminated == 1 and h.menus == 0 and h.wheel.active())
+t.stream(READY)
+h.advance(G.RETRY_AFTER * 5)
+check("child ignores SIGTERM: asked again, still no menu, slot held", t.terminated >= 5 and h.menus == 0 and h.wheel.active())
 h.wheel.press()
-check("wedged and unreaped: Lua menu offered, no new wheel", #h.tasks == 1 and h.menus == 1)
-t.exit(9)
-check("verified exit clears slot", not h.wheel.active() and h.menus == 1)
+check("press while waiting re-sends SIGTERM, never launches or shows menu", #h.tasks == 1 and h.menus == 0)
+t.exit(15)  -- delayed exit, long after termination was requested
+check("menu appears only after the delayed exit is confirmed", h.menus == 1 and not h.menuOverLive and not h.wheel.active())
+n = t.terminated; h.advance(30)
+check("no further SIGTERM or menu after exit", t.terminated == n and h.menus == 1)
+
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); h.wheel.press()
+check("second press SIGTERMs a ready wheel, no menu", t.terminated == 1 and h.menus == 0)
+h.advance(G.RETRY_AFTER * 3)
+check("wedged closing wheel: retried SIGTERM, still no menu, no new wheel", t.terminated >= 3 and h.menus == 0 and #h.tasks == 1)
+h.wheel.press()
+check("press on wedged closing wheel launches nothing", #h.tasks == 1 and h.menus == 0)
+t.exit(15)
+check("deliberate close finally exits: no fallback", h.menus == 0 and not h.wheel.active())
+h.wheel.press()
+check("then a new wheel may launch", #h.tasks == 2)
 
 -- ---- second press, closing, stale interleavings ----------------------------
 h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); h.wheel.press()
 h.wheel.press()
-check("press while closing is ignored", #h.tasks == 1 and t.terminated == 1)
+check("press while closing launches nothing", #h.tasks == 1 and h.menus == 0)
 t.exit(15); h.advance(10)
 check("deliberate close: no fallback menu", h.menus == 0 and not h.wheel.active())
 h = harness(); h.wheel.press(); t = h.tasks[1]; h.wheel.press()
@@ -163,7 +145,7 @@ h.advance(10)
 check("stale callbacks/timers do not touch the new wheel", h.menus == 0 and new.terminated == 0 and h.wheel.active())
 
 -- ---- fallback menu then press ----------------------------------------------
-h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(1); h.advance(GRACE)
+h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(1); h.advance(0.5)
 h.wheel.press()
 check("press with fallback menu open closes it, no new wheel", h.closes == 1 and #h.tasks == 1)
 

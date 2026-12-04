@@ -32,6 +32,13 @@ impl log::Log for StderrLog {
     fn flush(&self) {}
 }
 
+/// Exit-code contract with the Hammerspoon launcher: 0 means the window was shown and then
+/// closed; every failure before showing exits nonzero.
+fn fail(msg: &str) -> ! {
+    eprintln!("{msg}");
+    std::process::exit(2);
+}
+
 fn main() {
     let _ = log::set_logger(&StderrLog).map(|()| log::set_max_level(log::LevelFilter::Error));
     let mut cfg = Config { timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass };
@@ -50,7 +57,7 @@ fn main() {
                     Some("glass") => Backdrop::Glass,
                     Some("blur") => Backdrop::Blur,
                     Some("plain") => Backdrop::Plain,
-                    other => return eprintln!("bad --backdrop {other:?}\n{HELP}"),
+                    other => fail(&format!("bad --backdrop {other:?}\n{HELP}")),
                 }
             }
             "--at" => {
@@ -58,7 +65,7 @@ fn main() {
                 let mut it = v.split(',').filter_map(|s| s.trim().parse::<f32>().ok());
                 match (it.next(), it.next()) {
                     (Some(x), Some(y)) => at = Some((x, y)),
-                    _ => return eprintln!("--at wants X,Y\n{HELP}"),
+                    _ => fail(&format!("--at wants X,Y\n{HELP}")),
                 }
             }
             "--timeout" => {
@@ -66,7 +73,7 @@ fn main() {
                 cfg.timeout = (s > 0).then(|| Duration::from_secs(s));
             }
             "-h" | "--help" => return print!("{HELP}"),
-            other => return eprintln!("unknown option {other}\n{HELP}"),
+            other => fail(&format!("unknown option {other}\n{HELP}")),
         }
     }
 
@@ -91,7 +98,8 @@ fn main() {
             println!("event=display index={i} id={} global={:.0},{:.0} {:.0}x{:.0}", sizes[i].0, r.x, r.y, r.w, r.h);
         }
         let Some((idx, (ox, oy))) = place(cursor, &rects, WINDOW_SIZE) else {
-            return eprintln!("no displays");
+            eprintln!("no displays");
+            std::process::exit(1);
         };
         println!("event=place cursor={:.0},{:.0} display={idx} origin={ox:.0},{oy:.0}", cursor.0, cursor.1);
         let bounds = Bounds {
@@ -142,14 +150,20 @@ fn main() {
         if selftest {
             cx.spawn(async move |cx| match opened.await {
                 Ok(handle) => run_selftest(handle, before_front, cx).await,
-                Err(e) => eprintln!("open_window failed: {e}"),
+                Err(e) => {
+                    eprintln!("open_window failed: {e}");
+                    std::process::exit(1);
+                }
             })
             .detach();
         } else {
             // Readiness handshake for the launcher: printed only once the window exists.
             cx.spawn(async move |_cx| match opened.await {
                 Ok(_) => println!("event=ready"),
-                Err(e) => eprintln!("open_window failed: {e}"),
+                Err(e) => {
+                    eprintln!("open_window failed: {e}");
+                    std::process::exit(1);
+                }
             })
             .detach();
         }

@@ -7,17 +7,20 @@
 local M = {}
 
 M.READY_TIMEOUT = 3 -- seconds to wait for the wheel's `event=ready` line
-M.KILL_AFTER = 2 -- seconds between SIGTERM, SIGKILL and the retry
-M.EXIT_GRACE = 0.3 -- seconds to wait for output delivered after the exit callback
+M.RETRY_AFTER = 2 -- seconds between repeated SIGTERMs to an unresponsive child
 M.READY_MARKER = "event=ready"
 
--- hs.task facts this relies on (from the installed Hammerspoon docs):
---  * methods used: start, terminate (SIGTERM), isRunning, pid. There is no kill9.
---  * "the stream callback may be invoked one last time after the termination callback
---    has already been invoked", with a nil task. So an exit before ready is not final:
---    we wait EXIT_GRACE for late output (and also check the exit callback's stdout).
---  * termination is asynchronous: the process is only known gone when the exit
---    callback runs. The launch slot is held until then, so wheels never overlap.
+-- Facts about hs.task (installed docs, plus a probe on this machine):
+--  * methods used: start and terminate (SIGTERM, owned task only). No numeric-pid
+--    kills and no kill9: a child that ignores SIGTERM is never force-killed here.
+--  * termination is asynchronous; the process is gone only when the exit callback runs.
+--  * the docs allow a last stream chunk after the exit callback (nil task), but it is NOT
+--    guaranteed to occur (probe: silent child produced no such call) and the exit callback's
+--    stdout is empty when a stream callback is set. So the stream cannot decide an exit.
+--
+-- Contract with the wheel binary instead: exit code 0 means the window was shown and then
+-- closed (Escape, action, timeout). Every failure before showing exits nonzero. So an exit is
+-- a startup failure only when the code is nonzero AND no ready line was seen.
 
 -- Pure decision for the F18 event tap.
 -- Returns handled (swallow the event), swallowing (new state), press (open/close).
@@ -30,11 +33,10 @@ end
 
 -- deps: settingsPath() -> string|nil, fileOk(path) -> bool,
 --       newTask(path, args, onExit, onOutput) -> task, after(sec, fn) -> timer,
---       forceKill(task) (SIGKILL that task's own pid, only while it is still running),
 --       menuOpen() -> bool, closeMenu(), showMenu(), log(msg)
 function M.new(deps)
   local self = {}
-  local cur -- the live instance, if any; held until its process is verified gone
+  local cur -- the live instance; held until its process is verified gone
 
   local function stop(timer) if timer then timer:stop() end end
 
@@ -44,37 +46,32 @@ function M.new(deps)
     deps.showMenu()
   end
 
-  -- Ask the process to end, escalate if it does not. Never assumes success.
+  -- Ask the owned process to end (SIGTERM) and keep asking while it lives.
+  -- Never assumes success and never escalates to a pid-based kill.
   local function terminate(inst)
-    if inst.exited or inst.terminating then return end
-    inst.terminating = true
+    if inst.exited then return end
     inst.task:terminate()
-    inst.killTimer = deps.after(M.KILL_AFTER, function()
+    if inst.retryTimer then return end
+    local function retry()
+      inst.retryTimer = nil
       if inst.exited then return end
-      deps.log("glass-wheel ignored SIGTERM; sending SIGKILL")
-      deps.forceKill(inst.task)
-      inst.killed = true
-      -- A SIGKILLed process cannot draw, so the fallback may show now even if the
-      -- exit callback is slow.
-      if inst.fellBack then showFallback(inst) end
-      inst.killTimer = deps.after(M.KILL_AFTER, function()
-        if inst.exited then return end
-        deps.log("glass-wheel still not reaped after SIGKILL; retrying")
-        deps.forceKill(inst.task)
-      end)
-    end)
+      deps.log("glass-wheel has not exited after SIGTERM; asking again")
+      inst.task:terminate()
+      inst.retryTimer = deps.after(M.RETRY_AFTER, retry)
+    end
+    inst.retryTimer = deps.after(M.RETRY_AFTER, retry)
   end
 
   local function fallback(inst, why)
     if inst.closing or inst.fellBack then return end
     inst.fellBack = true
     stop(inst.readyTimer)
-    deps.log("glass-wheel " .. why .. "; falling back to Lua menu")
-    if inst.exited then -- process already gone: nothing can pop up later
+    deps.log("glass-wheel " .. why .. "; falling back to Lua menu once it has exited")
+    if inst.exited then
       showFallback(inst)
       if cur == inst then cur = nil end
     else
-      terminate(inst) -- the menu is shown once the process is verified gone
+      terminate(inst) -- the menu waits for the confirmed exit
     end
   end
 
@@ -86,39 +83,27 @@ function M.new(deps)
 
   local function launch(path)
     local inst = { buf = "" }
-    local function noteOutput(out)
-      if inst.ready or type(out) ~= "string" then return end
-      inst.buf = (inst.buf .. out):sub(-256)
-      if inst.buf:find(M.READY_MARKER, 1, true) then
-        inst.ready = true
-        stop(inst.readyTimer)
-      end
-    end
-    local function onExit(code, out, stderr)
+    local function onExit(code, _, stderr)
       inst.exited = true
-      stop(inst.readyTimer); stop(inst.killTimer)
-      noteOutput(out)
-      if inst.closing then
-        if cur == inst then cur = nil end
-      elseif inst.fellBack then -- verified gone: now it is safe to show the menu
-        showFallback(inst)
-        if cur == inst then cur = nil end
-      elseif inst.ready then -- normal close of a wheel that did show
-        if cur == inst then cur = nil end
-      else
-        -- Decide after a short grace: the last stream chunk may arrive after this callback.
-        inst.exitInfo = string.format("exited (%s): %s", tostring(code), tostring(stderr))
-        inst.graceTimer = deps.after(M.EXIT_GRACE, function()
-          if cur == inst then cur = nil end
-          if inst.ready then return end -- normal close of a wheel that did show
-          deps.log("glass-wheel " .. inst.exitInfo .. " before ready; falling back to Lua menu")
-          inst.fellBack = true
-          showFallback(inst)
-        end)
-      end
+      stop(inst.readyTimer); stop(inst.retryTimer)
+      local mine = cur == inst
+      if mine then cur = nil end
+      if inst.closing then return end -- deliberate close
+      if inst.fellBack then showFallback(inst); return end -- exit now verified
+      if inst.ready or code == 0 then return end -- window was shown; normal close
+      inst.fellBack = true
+      deps.log(string.format("glass-wheel exited (%s) before ready: %s; falling back to Lua menu",
+        tostring(code), tostring(stderr)))
+      showFallback(inst)
     end
-    local function onOutput(_, out) -- task is nil for the final chunk
-      noteOutput(out)
+    local function onOutput(_, out) -- task is nil for a final chunk
+      if not inst.ready and type(out) == "string" then
+        inst.buf = (inst.buf .. out):sub(-256)
+        if inst.buf:find(M.READY_MARKER, 1, true) then
+          inst.ready = true
+          stop(inst.readyTimer)
+        end
+      end
       return true
     end
     inst.task = deps.newTask(path, { "--timeout", "15" }, onExit, onOutput)
@@ -138,11 +123,9 @@ function M.new(deps)
   function self.press()
     if deps.menuOpen() then deps.closeMenu(); return end
     if cur then
-      if cur.killed and not cur.menuShown then
-        -- SIGKILLed but not yet reaped: it cannot draw, but never start another wheel.
-        cur.menuShown = true
-        deps.showMenu()
-      elseif not (cur.closing or cur.fellBack or cur.graceTimer) then
+      if cur.closing or cur.fellBack then
+        cur.task:terminate() -- still waiting for its exit: ask again, never overlap
+      else
         close(cur)
       end
       return

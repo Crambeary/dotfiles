@@ -176,14 +176,6 @@ local wheel = glassWheel.new({
   fileOk = function(path) return hs.fs.attributes(path, "mode") == "file" end,
   newTask = function(path, args, onExit, onOutput) return hs.task.new(path, onExit, onOutput, args) end,
   after = hs.timer.doAfter,
-  -- hs.task has no SIGKILL method. Kill only this task's own pid, and only while
-  -- hs.task still reports it running (an unreaped child keeps its pid, so no reuse).
-  forceKill = function(task)
-    if task:isRunning() then
-      local pid = task:pid()
-      if pid then hs.task.new("/bin/kill", function() end, { "-KILL", tostring(pid) }):start() end
-    end
-  end,
   menuOpen = function() return menu ~= nil end,
   closeMenu = closeMenu,
   showMenu = showMenu,

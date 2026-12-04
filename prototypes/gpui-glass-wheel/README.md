@@ -52,15 +52,16 @@ its own launch so stale callbacks cannot touch a newer wheel:
 
 - An open Lua menu is closed first; with no setting, a missing file or a failed start, F18
   shows the Lua menu.
-- The wheel prints `event=ready` once its window exists. No ready line within 3 s, or an exit
-  before ready, makes the launcher fall back to the Lua menu once. After an exit it waits 0.3 s
-  first, because Hammerspoon may deliver the last stdout chunk after the exit callback.
-- Termination is SIGTERM (`hs.task:terminate`; `hs.task` has no kill9). The Lua menu appears
-  only after the exit callback confirms the process is gone. If SIGTERM is ignored, after 2 s
-  the launcher runs `/bin/kill -KILL <pid>` on that task's own pid (only while `isRunning`),
-  retries after 2 s, and shows the Lua menu once SIGKILL is sent. The launch slot is held until
-  the exit callback, so wheels never overlap; while a SIGKILLed child is still unreaped, F18
-  shows only the Lua menu.
+- The wheel prints `event=ready` once its window exists. Exit codes are a contract: 0 only
+  after the window was shown and closed, nonzero for every startup failure. An exit that is
+  nonzero and had no ready line falls back to the Lua menu once, at the verified exit. Exit 0
+  or any exit after ready is a normal close, never a fallback. (`hs.task` documents a final
+  nil-task stream call, but it was not observed here, so the launcher does not wait on one.)
+- No ready line within 3 s: SIGTERM, then the Lua menu once the exit callback confirms.
+- Termination is only SIGTERM through the owned `hs.task` (no pid-based kill: PID reuse makes
+  that unsafe). SIGTERM is re-sent every 2 s and on each F18 press. **Limitation:** a child
+  that ignores SIGTERM keeps the launch slot; no fallback and no new wheel appear until it
+  exits.
 - A second press closes the wheel; presses while it is closing are ignored. Key-repeat is
   ignored. F18 down/up stay swallowed. Exit after ready is a normal close.
 
