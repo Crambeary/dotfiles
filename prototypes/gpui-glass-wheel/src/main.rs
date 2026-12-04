@@ -146,7 +146,12 @@ fn main() {
             })
             .detach();
         } else {
-            opened.detach_and_log_err(cx);
+            // Readiness handshake for the launcher: printed only once the window exists.
+            cx.spawn(async move |_cx| match opened.await {
+                Ok(_) => println!("event=ready"),
+                Err(e) => eprintln!("open_window failed: {e}"),
+            })
+            .detach();
         }
     });
 }

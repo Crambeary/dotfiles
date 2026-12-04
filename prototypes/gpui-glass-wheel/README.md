@@ -46,12 +46,20 @@ silently renders no text.
 
 ## F18 launcher (Hammerspoon, opt-in, local only)
 
-`dot_hammerspoon/init.lua` `showWheel()` runs on the existing F18 tap. It launches
-`glass-wheel --timeout 15` only when a local setting names a binary; with no setting, a
-missing file, or a failed launch/early nonzero exit it shows the Lua menu instead. F18
-down/up are still swallowed, key-repeat is ignored, and a second press while the wheel
-is open closes it instead of stacking another. Dry-run only: the hub shows PREVIEW and
-actions print `mode=dry-run`.
+`dot_hammerspoon/glass_wheel.lua` (used by `init.lua`'s F18 tap) launches
+`glass-wheel --timeout 15` only when a local setting names a binary. Rules, each owned by
+its own launch so stale callbacks cannot touch a newer wheel:
+
+- An open Lua menu is closed first; with no setting, a missing file or a failed start, F18
+  shows the Lua menu.
+- The wheel prints `event=ready` once its window exists. No ready line within 3 s, or an exit
+  (any code) before ready, terminates the process and shows the Lua menu once.
+- A second press closes the wheel (no stacking); presses while it is closing are ignored
+  (SIGKILL after 2 s). Key-repeat is ignored. F18 down/up stay swallowed.
+- Exit after ready is a normal close and never falls back.
+
+Dry-run only: the hub shows PREVIEW and actions print `mode=dry-run`. Tests with fake tasks
+and a manual clock: `luajit prototypes/gpui-glass-wheel/lua-tests/glass_wheel_test.lua`.
 
 ```sh
 cargo build   # binary: <CARGO_TARGET_DIR>/debug/glass-wheel

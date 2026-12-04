@@ -168,59 +168,33 @@ end
 -- Opt in per machine with a local, uncommitted setting; nothing here names a path:
 --   hs -c 'hs.settings.set("glassWheel.path", "/path/to/glass-wheel")'
 -- Opt out:  hs -c 'hs.settings.set("glassWheel.path", nil)'
--- With no setting, a missing/non-executable binary, or a launch that fails, F18 shows
--- the Lua menu above. A second press while the wheel is open closes it instead of
--- stacking another one.
-local wheelTask
-local wheelTerminated = false
-
-local function showWheel()
-  if wheelTask and wheelTask:isRunning() then
-    wheelTerminated = true
-    wheelTask:terminate()
-    return
-  end
-  local path = hs.settings.get("glassWheel.path")
-  if type(path) ~= "string" or hs.fs.attributes(path, "mode") ~= "file" then
-    showMenu()
-    return
-  end
-  local startedAt = hs.timer.secondsSinceEpoch()
-  wheelTerminated = false
-  local task
-  task = hs.task.new(path, function(exitCode, _, stderr)
-    if wheelTask == task then wheelTask = nil end
-    if wheelTerminated or exitCode == 0 then return end
-    print(string.format("glass-wheel exited %s after %.2fs: %s; falling back to Lua menu",
-      tostring(exitCode), hs.timer.secondsSinceEpoch() - startedAt, tostring(stderr)))
-    if hs.timer.secondsSinceEpoch() - startedAt < 2 then showMenu() end
-  end, { "--timeout", "15" })
-  if task and task:start() then
-    wheelTask = task
-  else
-    print("glass-wheel failed to launch; falling back to Lua menu")
-    showMenu()
-  end
-end
+-- With no setting, a missing binary, a failed launch, or a wheel that does not report
+-- ready in time, F18 shows the Lua menu above. See glass_wheel.lua for the rules.
+local glassWheel = require("glass_wheel")
+local wheel = glassWheel.new({
+  settingsPath = function() return hs.settings.get("glassWheel.path") end,
+  fileOk = function(path) return hs.fs.attributes(path, "mode") == "file" end,
+  newTask = function(path, args, onExit, onOutput) return hs.task.new(path, onExit, onOutput, args) end,
+  after = hs.timer.doAfter,
+  menuOpen = function() return menu ~= nil end,
+  closeMenu = closeMenu,
+  showMenu = showMenu,
+  log = print,
+})
 
 local swallowing = false
 
 thumbButtonTap = hs.eventtap.new(
   { hs.eventtap.event.types.keyDown, hs.eventtap.event.types.keyUp },
   function(event)
-    if event:getKeyCode() ~= KEY_F18 then return false end
-    if event:getType() == hs.eventtap.event.types.keyDown then
-      if event:getProperty(hs.eventtap.event.properties.keyboardEventAutorepeat) == 0 then
-        showWheel()
-      end
-      swallowing = true
-      return true
-    end
-    if swallowing then
-      swallowing = false
-      return true
-    end
-    return false
+    local handled, nowSwallowing, press = glassWheel.f18Decision(
+      event:getKeyCode() == KEY_F18,
+      event:getType() == hs.eventtap.event.types.keyDown,
+      event:getProperty(hs.eventtap.event.properties.keyboardEventAutorepeat) ~= 0,
+      swallowing)
+    swallowing = nowSwallowing
+    if press then wheel.press() end
+    return handled
   end
 )
 thumbButtonTap:start()
