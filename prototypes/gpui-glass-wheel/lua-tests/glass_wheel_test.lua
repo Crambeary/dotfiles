@@ -28,15 +28,15 @@ local function harness(opts)
       function api.isRunning() return t.running end
       t.api = api
       -- helpers a test uses to play the OS / Hammerspoon
-      t.chooses = 0
       function t.stream(out)
-        for _ in out:gmatch("event=choose") do t.chooses = t.chooses + 1 end
+        for id in out:gmatch("event=choose id=([^\n]*)") do t.lastId = id end
         onOutput(t.running and api or nil, out, "")
       end
-      -- a normal wheel prints its end line last, before exiting; tests opt out with t.noEnd
+      -- a normal wheel prints its single result line last, before exiting; tests opt out
+      -- with t.noEnd. The line travels in the exit callback's stdout (as the real hs.task does).
       function t.exit(code, out)
         if code == 0 and #args == 3 and not t.noEnd and not t.ended then
-          t.ended = true; t.stream("event=end choices=" .. t.chooses .. "\n")
+          t.ended = true; out = (out or "") .. "event=result id=" .. (t.lastId or "none") .. "\n"
         end
         t.running = false; onExit(code, out or "", "")
       end
@@ -231,19 +231,17 @@ local function sendLines(lines, code)
   t2.exit(code or 0); h2.advance(2)
   return h2
 end
-check("duplicate identical choice: nothing sent", #sendLines({ "event=choose id=cancel\n", "event=choose id=cancel\n" }).posts == 0)
-check("conflicting choices: nothing sent", #sendLines({ "event=choose id=cancel\n", "event=choose id=spokenly\n" }).posts == 0)
 local bads = { "event=choose id=Cancel\n", "event=choose id=cancel \n", "event=choose id=enter\n", "event=choose id=\n",
-  "event=choose\n", "event=chooseid=cancel\n", "event=choose id=cancel extra\n", "event=choose id=cancel;d\n",
-  "xevent=choose id=cancel\n" }
+  "event=choose\n", "event=chooseid=cancel\n", "event=choose id=cancel extra\n", "event=choose id=cancel;d\n" }
 for _, b in ipairs(bads) do
   local h2 = sendLines({ b })
   check("malformed " .. b:gsub("\n", "\\n") .. ": nothing sent", #h2.posts == 0)
 end
 h = sendLines({ "event=choose id=cancel" }) -- no newline: incomplete
 check("unterminated line is not honoured", #h.posts == 0)
-h = sendLines({ "event=choose id=can", "cel\n" })
-check("line split across chunks is reassembled", seq(h) == CHORDS.cancel)
+h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]; t.noEnd = true
+t.stream(READY .. "event=result id=can"); t.stream("cel\n"); t.exit(0); h.advance(2)
+check("result line split across stream chunks is reassembled", seq(h) == CHORDS.cancel)
 h = sendLines({ string.rep("x", 600) })
 check("oversize unterminated output rejects", #h.posts == 0)
 h = sendLines({ "event=choose id=cancel\n", string.rep("y", 600) })
@@ -262,52 +260,45 @@ check("F18 closes the wheel after a choice: choice dropped", #h.posts == 0)
 h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]; h.advance(3.5)
 t.stream("event=choose id=cancel\n"); t.exit(SF); h.advance(2)
 check("fallback instance never sends", #h.posts == 0)
--- completeness is decided by the final `event=end choices=N` line, never by a delay
+-- completeness: the single final `event=result id=<id|none>` line, whichever callback carries it
 local function started()
   local hh = harness({ send = true }); hh.wheel.press(); local tt = hh.tasks[1]
   tt.noEnd = true; tt.stream(READY); return hh, tt
 end
+local function sentCount(hh) return #hh.posts end
 h, t = started(); t.exit(0); h.advance(0.5)
-check("exit first: nothing sent while the end line is missing", #h.posts == 0 and h.wheel.active())
-t.stream("event=choose id=cancel\nevent=end choices=1\n"); h.advance(2)
-check("late choice+end chunk (500 ms after exit) is still delivered once", seq(h) == CHORDS.cancel)
-h, t = started(); t.exit(0); t.stream("event=choose id=can"); h.advance(0.3); t.stream("cel\nevent=e"); h.advance(0.3)
-t.stream("nd choices=1\n"); h.advance(2)
-check("choice and end split across late chunks: delivered once", seq(h) == CHORDS.cancel)
-h, t = started(); t.exit(0); t.stream("event=choose id=cancel\n"); h.advance(0.9)
-t.stream("event=choose id=cancel\nevent=end choices=2\n"); h.advance(2)
-check("duplicate arriving after exit but before end: rejects everything", #h.posts == 0 and #h.notes == 1)
-h, t = started(); t.stream("event=choose id=cancel\n"); t.exit(0); h.advance(G.COMPLETE_WAIT + 0.5)
-check("no end line within COMPLETE_WAIT: nothing sent, user told, lock released",
-  #h.posts == 0 and #h.notes == 1 and not h.wheel.active())
-t.stream("event=end choices=1\n"); h.advance(2)
-check("end line after the deadline does not resurrect the choice", #h.posts == 0 and #h.notes == 1)
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=0\n"); t.exit(0); h.advance(2)
-check("end count lower than choices seen: rejected", #h.posts == 0 and #h.notes == 1)
-h, t = started(); t.stream("event=end choices=1\n"); t.exit(0); h.advance(2)
-check("end count higher than choices seen: rejected", #h.posts == 0 and #h.notes == 1)
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=1\nevent=choose id=cancel\n"); t.exit(0); h.advance(2)
-check("two choose lines for end choices=1: rejected", #h.posts == 0 and #h.notes == 1)
--- the order observed from the real hs.task: exit callback first, carrying the end line in its
--- stdout, then a final stream chunk (task=nil) with the choose line
-h, t = started(); t.exit(0, "event=end choices=1\n"); h.advance(0.4)
-check("real order: exit(stdout=end) first, nothing yet", #h.posts == 0)
-t.stream("event=choose id=quicksend\n"); h.advance(2)
-check("real order: late choose stream chunk completes it, delivered once", seq(h) == CHORDS.quicksend)
-h, t = started(); t.exit(0, "event=choose id=cancel\nevent=end choices=1\n"); h.advance(2)
-check("whole output inside the exit callback's stdout", seq(h) == CHORDS.cancel)
-h, t = started(); t.exit(0, "event=end choices=1\n"); t.stream("event=choose id=cancel\n"); t.stream("event=choose id=cancel\n"); h.advance(2)
-check("duplicate choose arriving right after the completing one is not delivered twice", seq(h) == CHORDS.cancel)
-h, t = started(); t.stream("event=end choices=0\n"); t.exit(0); h.advance(2)
-check("end with zero choices: nothing sent, silent, lock released", #h.posts == 0 and #h.notes == 0 and not h.wheel.active())
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=x\n"); t.exit(0); h.advance(2)
-check("malformed end line: rejected", #h.posts == 0)
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=1\nevent=end choices=1\n"); t.exit(0); h.advance(2)
-check("duplicate end line: rejected", #h.posts == 0)
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=1\n"); h.advance(2)
-check("end line without a verified exit: nothing sent", #h.posts == 0)
-h, t = started(); t.stream("event=choose id=cancel\nevent=end choices=1\n"); t.exit(15); h.advance(2)
-check("end line but killed by signal: nothing sent", #h.posts == 0)
+check("exit first: nothing sent while the result line is missing", #h.posts == 0 and h.wheel.active())
+t.stream("event=result id=cancel\n"); h.advance(2)
+check("late final stream chunk (500 ms after exit) is delivered once", seq(h) == CHORDS.cancel)
+h, t = started(); t.exit(0, "event=result id=quicksend\n"); h.advance(2)
+check("result inside the exit callback's stdout is delivered", seq(h) == CHORDS.quicksend)
+-- a line split across the two sources, in BOTH callback orders (the reviewer's reverse case)
+h, t = started(); t.stream("event=result id="); t.exit(0, "cancel\n"); h.advance(2)
+check("split: prefix in stream, suffix in exit stdout", seq(h) == CHORDS.cancel)
+h, t = started(); t.exit(0, "event=result id="); h.advance(0.3); t.stream("cancel\n"); h.advance(2)
+check("split: prefix in exit stdout, suffix arrives later in stream", seq(h) == CHORDS.cancel)
+h, t = started(); t.exit(0, "cancel\n"); h.advance(0.3); t.stream("event=result id="); h.advance(2)
+check("split in reverse order, suffix in exit stdout, prefix streamed late", seq(h) == CHORDS.cancel)
+h, t = started(); t.stream("event=result id=can"); h.advance(0.3); t.exit(0, "c"); t.stream("el\n"); h.advance(2)
+check("split three ways (stream, exit stdout, late stream) decodes once", seq(h) == CHORDS.cancel)
+h, t = started(); t.stream("event=result id=cancel\n"); t.exit(0, "event=result id=cancel\n"); h.advance(2)
+check("two result lines (one per source): rejected", #h.posts == 0 and #h.notes == 1)
+h, t = started(); t.stream("event=result id=cancel\nevent=result id=spokenly\n"); t.exit(0); h.advance(2)
+check("conflicting result lines: rejected", #h.posts == 0 and #h.notes == 1)
+h, t = started(); t.stream("event=result id=cancel\n"); t.exit(0, "event=log\n"); h.advance(2)
+check("result followed by other output is not the final line: nothing sent", #h.posts == 0)
+h, t = started(); t.stream("event=result id=cancel"); t.exit(0); h.advance(G.COMPLETE_WAIT + 0.5)
+check("unterminated result: nothing sent, user told, lock released", #h.posts == 0 and #h.notes == 1 and not h.wheel.active())
+t.stream("\n"); h.advance(2)
+check("completion after the deadline does not resurrect it", #h.posts == 0 and #h.notes == 1)
+h, t = started(); t.stream("event=result id=Cancel\n"); t.exit(0); h.advance(2)
+check("non-whitelisted id: nothing sent", #h.posts == 0)
+h, t = started(); t.exit(0, "event=result id=none\n"); h.advance(2)
+check("result none: nothing sent, silent, lock released", #h.posts == 0 and #h.notes == 0 and not h.wheel.active())
+h, t = started(); t.stream("event=result id=cancel\n"); h.advance(2)
+check("result without a verified exit: nothing sent", #h.posts == 0)
+h, t = started(); t.stream("event=result id=cancel\n"); t.exit(15); h.advance(2)
+check("result but killed by signal: nothing sent", #h.posts == 0)
 
 -- F18 presses during settle/dispatch are ignored; afterwards a new wheel opens
 h = harness({ send = true }); h.wheel.press(); t = h.tasks[1]
@@ -407,16 +398,48 @@ t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0); h.advance(2)
 local cmdUps = 0
 for _, p in ipairs(h.posts) do if p == "cmd-" then cmdUps = cmdUps + 1 end end
 check("failed key-up is retried until it succeeds", cmdUps == 3 and fail == 0)
-fail = 100
-h = harness({ send = true, onPost = function(hh, n) if hh.posts[#hh.posts] == "alt-" then error("dead") end end })
+-- persistent key-up failure: bounded retries, user told, and the launcher stays BLOCKED
+local deadKey = true
+h = harness({ send = true, onPost = function(hh) if deadKey and hh.posts[#hh.posts] == "alt-" then error("dead") end end })
 h.wheel.press(); t = h.tasks[1]
 t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0); h.advance(10)
-local altUps = 0
-for _, p in ipairs(h.posts) do if p == "alt-" then altUps = altUps + 1 end end
+local function count(hh, k) local c = 0 for _, p in ipairs(hh.posts) do if p == k then c = c + 1 end end return c end
+local altUps = count(h, "alt-")
 check("persistent key-up failure: bounded retries, user told",
-  altUps == 2 + G.RELEASE_RETRIES and h.notes[#h.notes]:find("could not release", 1, true) ~= nil)
+  altUps == 2 + G.RELEASE_RETRIES and h.notes[#h.notes]:find("still held", 1, true) ~= nil)
+local before, tasksBefore = #h.posts, #h.tasks
+h.wheel.press()
+check("new F18 while a key is still held: no wheel, no chord, release retried, user told",
+  #h.tasks == tasksBefore and #h.posts == before + 1 and h.posts[#h.posts] == "alt-"
+  and h.notes[#h.notes]:find("blocked", 1, true) ~= nil)
+h.wheel.press(); h.wheel.press()
+check("still blocked on repeated F18 (bounded: one attempt per press)", #h.tasks == tasksBefore and count(h, "alt-") == altUps + 3)
+deadKey = false
+h.wheel.press()
+check("F18 after the key-up works: stuck key released, reported, still no wheel yet",
+  #h.tasks == tasksBefore and h.notes[#h.notes]:find("released", 1, true) ~= nil)
+h.wheel.press()
+check("next F18 opens a wheel again", #h.tasks == tasksBefore + 1)
+-- shutdown: bounded synchronous retries, no timers left behind
+local flaky = 3
+h = harness({ send = true, onPost = function(hh) if hh.posts[#hh.posts] == "cmd-" and flaky > 0 then flaky = flaky - 1; error("up failed") end end })
+h.wheel.press(); t = h.tasks[1]; t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0)
+while #h.posts < 4 do h.advance(0.02) end
+local timersBefore = #h.timers
 h.wheel.shutdown()
-check("shutdown retries a still-held key once more", (function() local c = 0 for _, p in ipairs(h.posts) do if p == "alt-" then c = c + 1 end end return c > altUps end)())
+check("shutdown retries a transient key-up failure synchronously until it succeeds",
+  flaky == 0 and count(h, "cmd-") == 4)
+check("shutdown scheduled no timers", #h.timers == timersBefore)
+local timersAfter = #h.timers
+h.advance(5)
+check("pending chord/retry timers are no-ops after shutdown", #h.timers == timersAfter and not h.wheel.active())
+local dead = true
+h = harness({ send = true, onPost = function(hh) if dead and hh.posts[#hh.posts] == "cmd-" then error("dead") end end })
+h.wheel.press(); t = h.tasks[1]; t.stream(READY .. "event=choose id=spokenly\n"); t.exit(0)
+while #h.posts < 4 do h.advance(0.02) end
+h.wheel.shutdown()
+check("shutdown with a persistent failure: bounded attempts, reported",
+  count(h, "cmd-") == G.RELEASE_RETRIES and h.notes[#h.notes]:find("on reload", 1, true) ~= nil)
 
 print(string.format("%d checks, %d failed", total, fails))
 os.exit(fails == 0 and 0 or 1)

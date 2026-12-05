@@ -15,7 +15,6 @@ use gpui::{
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const OPEN_MS: f32 = 160.0;
@@ -24,16 +23,16 @@ const FLASH: Duration = Duration::from_millis(700);
 /// With --emit the launcher delivers the chord after we exit, so keep the window up only
 /// briefly: the longer it lives, the more the focus can drift away from the target.
 const FLASH_EMIT: Duration = Duration::from_millis(150);
-/// Number of `event=choose` lines printed; reported by `event=end` so the launcher knows
-/// the output is complete and exactly how many choices to expect.
-pub static CHOICES: AtomicUsize = AtomicUsize::new(0);
+/// The chosen wire id, reported by the final `event=result` line.
+pub static CHOSEN: std::sync::Mutex<Option<&'static str>> = std::sync::Mutex::new(None);
 
 /// The very last stdout line of a normal quit with --emit (never printed after SIGTERM or a
-/// crash). It is printed BEFORE `cx.quit()` because quitting terminates the process without
+/// crash): ONE line `event=result id=<wire|none>`, so the launcher has a single self-contained
+/// completion marker. Printed BEFORE `cx.quit()` because quitting ends the process without
 /// returning from `run`.
 fn print_end() {
     use std::io::Write;
-    println!("event=end choices={}", CHOICES.load(Ordering::SeqCst));
+    println!("event=result id={}", CHOSEN.lock().ok().and_then(|g| *g).unwrap_or("none"));
     let _ = std::io::stdout().flush();
 }
 
@@ -156,7 +155,7 @@ impl WheelView {
         // This process never sends key events. With --emit it reports the choice once
         // (`finished` guards that) and the launcher validates and delivers it after exit.
         if self.emit {
-            CHOICES.fetch_add(1, Ordering::SeqCst);
+            if let Ok(mut g) = CHOSEN.lock() { *g = Some(id.wire()); }
             println!("event=choose id={}", id.wire());
         } else {
             println!(
