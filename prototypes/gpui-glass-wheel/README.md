@@ -115,8 +115,24 @@ The path lives in Hammerspoon's preferences, never in a committed file. Remote
 Opt-in and separate from the wheel itself: `hs -c 'hs.settings.set("glassWheel.send", true)'`
 (`nil` returns to the labelled PREVIEW). Rules, implemented in `dot_hammerspoon/glass_wheel.lua`:
 
-- The app frontmost when F18 opens is the target (pid + bundle id captured then). The wheel is
-  nonactivating, so it stays frontmost.
+- The target captured when F18 opens is the frontmost app's pid + bundle id **plus its focused
+  window id and focused UI element** (`hs.axuielement`, compared by identity; either is nil if
+  the API cannot report it). Any change cancels, including a different window/field of the
+  same app. This is only as reliable as the app's accessibility tree: an app that exposes no
+  focused element or window is checked at app level only. The wheel is nonactivating, so it
+  stays frontmost, and with `--emit` it stays up only ~150 ms after a click (700 ms in preview)
+  to keep that window short.
+- Output completeness is deterministic: with `--emit` the binary's last stdout line is
+  `event=end choices=N`, printed before quit (never after SIGTERM/crash). The launcher acts only
+  after exit 0 **and** that line, with N equal to the `event=choose` lines seen. Measured with the
+  real `hs.task`: on a quick exit the tail of the output arrives inside the exit callback's
+  stdout and/or a final stream chunk (`task=nil`) after the exit callback, in either order, so
+  only counts matter, not order or any delay. No end line within 1 s, a count mismatch, or a
+  duplicate rejects and tells the user.
+- Reload/quit mid-chord: `hs.shutdownCallback` calls `wheel.shutdown()`, which synchronously
+  releases every held key (reverse order) and stops the chord. A key-up that fails to post stays
+  in the held list and is retried (5 tries, 20 ms apart, and again on shutdown), then the user is
+  told. A crash or `kill -9` of Hammerspoon itself cannot be covered.
 - The chord is posted by Hammerspoon after the wheel has exited 0, **re-verifying the target
   before every key event**. If focus moved, the chord stops, every key still held is
   released, and an alert says so. Nothing is posted if the target changed before step 1.

@@ -43,13 +43,26 @@ M.STARTUP_FAILURE = 70 -- the binary's explicit "failed before showing a window"
 --  * the choice must be exactly one well-formed line with a whitelisted id; duplicates,
 --    malformed or oversize lines reject everything; a choice is only honoured from an
 --    instance that was not closed, did not fall back and exited 0; it is delivered once;
+--  * output completeness is deterministic: the binary's last stdout line is
+--    `event=end choices=N` (printed only on a normal quit). A choice is acted on only after
+--    exit 0 AND that line, with N equal to the choose lines seen. Real hs.task delivers the
+--    tail of the output AFTER the exit callback (stream chunk with task=nil) and/or inside
+--    the exit callback's stdout, in either order (observed), so only the counts matter. A
+--    missing line within COMPLETE_WAIT, more or fewer choose lines than N, or a second
+--    end line, rejects. Anything arriving after the decision cannot be undone (the binary
+--    prints end last, so nothing legitimate does);
+--  * "target" is app pid + bundle + focused window + focused UI element (see init.lua);
+--    any change cancels. The wheel shows for only ~150 ms after a click when emitting;
+--  * reload mid-chord: `shutdown()` (init.lua hs.shutdownCallback) releases held keys
+--    synchronously; a failed key-up is kept in `held` and retried, never forgotten;
 --  * while a choice settles/dispatches, F18 presses are ignored (no overlapping wheel).
 -- Why global posting: a pid-targeted event (hs.eventtap.event:post(app)) bypasses other
 -- processes' global event taps, so it cannot trigger Spokenly or TextSniper hotkeys. The
 -- per-step target check is what bounds the risk. Residual: focus can still move inside one
 -- GAP between a check and its post.
 M.GAP = 0.02 -- seconds between key events (as the Lua menu)
-M.SETTLE = 0.05 -- after a clean exit, let a trailing stream chunk arrive before deciding
+M.COMPLETE_WAIT = 1.0 -- after a clean exit, how long to wait for the `event=end` line
+M.RELEASE_RETRIES = 5 -- attempts to release a key whose key-up failed to post
 M.MAX_LINE = 512
 M.ACTIONS = { -- wire id -> chord (names are hs.eventtap key names)
   spokenly = { mods = { "cmd", "alt", "shift" }, key = "d" },
@@ -68,9 +81,11 @@ function M.chordSteps(mods, key)
   return steps
 end
 
+-- Same app AND same focused window AND same focused element (win/focus are nil when the
+-- API could not report them; a nil that becomes non-nil, or the reverse, counts as a change).
 local function sameTarget(a, b)
   return type(a) == "table" and type(b) == "table" and a.pid ~= nil and a.pid == b.pid
-    and a.bundle == b.bundle
+    and a.bundle == b.bundle and a.win == b.win and a.focus == b.focus
 end
 
 -- Pure decision for the F18 event tap.
@@ -92,6 +107,29 @@ function M.new(deps)
   local self = {}
   local cur -- the live instance; held until its process is verified gone
   local sending = false -- a choice is settling or its chord is being posted
+  local held = {} -- keys whose key-down was posted and whose key-up has not yet succeeded
+  local relTries = 0
+  local stopped = false -- shutdown() ran: never post another event
+
+  -- Post key-ups for everything held (reverse order). A key leaves `held` only after its
+  -- key-up posted successfully; failures are retried a few times and on shutdown.
+  local function release()
+    for i = #held, 1, -1 do
+      if pcall(deps.post, held[i], false) then table.remove(held, i) end
+    end
+    if #held == 0 then relTries = 0; return true end
+    return false
+  end
+  local function releaseWithRetry()
+    if release() then return end
+    relTries = relTries + 1
+    deps.log("glass-wheel: key-up failed for " .. table.concat(held, ",") .. "; retry " .. relTries)
+    if relTries <= M.RELEASE_RETRIES then
+      if not pcall(deps.after, M.GAP, releaseWithRetry) then deps.notify("Wheel: a key may be stuck down") end
+    else
+      deps.notify("Wheel: could not release " .. table.concat(held, ",") .. " (press it to clear)")
+    end
+  end
 
   local function stop(timer) if timer then timer:stop() end end
 
@@ -140,26 +178,24 @@ function M.new(deps)
   local function dispatch(inst)
     local act = M.ACTIONS[inst.choice]
     local steps = M.chordSteps(act.mods, act.key)
-    local held = {} -- keys currently down, in press order
-    local function release()
-      for i = #held, 1, -1 do pcall(deps.post, held[i], false) end
-      held = {}
-    end
     local function stopWith(msg)
-      release()
+      releaseWithRetry()
       sending = false
       deps.log("glass-wheel send aborted: " .. msg)
       deps.notify("Wheel action not sent: " .. msg)
     end
     local function run(i)
+      if stopped then return end
       local okf, now = pcall(deps.frontmost)
       if not okf or not sameTarget(now, inst.target) then
         return stopWith("front app changed")
       end
       local step = steps[i]
+      if step[2] then held[#held + 1] = step[1] end -- assume down once we try to post it
       local okp = pcall(deps.post, step[1], step[2])
-      if step[2] then held[#held + 1] = step[1]
-      else for j = #held, 1, -1 do if held[j] == step[1] then table.remove(held, j) end end end
+      if okp and not step[2] then
+        for j = #held, 1, -1 do if held[j] == step[1] then table.remove(held, j); break end end
+      end
       if not okp then return stopWith("key delivery failed") end
       if i == #steps then sending = false; return end
       local okt = pcall(deps.after, M.GAP, function() run(i + 1) end)
@@ -168,19 +204,27 @@ function M.new(deps)
     run(1)
   end
 
-  -- After a clean exit: deliver the recorded choice if (and only if) it is still valid.
-  local function settle(inst)
-    if inst.choiceBad then
+  -- Deliver the recorded choice only when the output is KNOWN complete: the process has
+  -- exited 0 AND its final `event=end choices=N` line has arrived (in either order), and N
+  -- equals the number of choose lines seen. Nothing here guesses with a delay.
+  local function tryComplete(inst)
+    if inst.settled or not inst.exitedClean or not inst.endCount then return end
+    if not inst.choiceBad and inst.chooses < inst.endCount then return end -- more still to come
+    inst.settled = true
+    stop(inst.waitTimer)
+    if inst.choiceBad or inst.chooses ~= inst.endCount then
       sending = false
-      deps.log("glass-wheel sent a malformed or duplicate choice; ignored")
+      deps.log("glass-wheel sent a malformed, duplicate or miscounted choice; ignored")
       deps.notify("Wheel action ignored: unexpected message")
       return
     end
-    if not inst.choice or inst.dispatched then sending = false; return end
-    inst.dispatched = true
+    if not inst.choice then sending = false; return end
     dispatch(inst)
   end
 
+  -- Lines may arrive from two sources in any order (stream chunks and the exit callback's
+  -- stdout, which on this machine carries the tail), so nothing depends on their order:
+  -- only on the counts, which `event=end choices=N` fixes.
   local function feed(inst, out)
     inst.lbuf = inst.lbuf .. out
     while true do
@@ -188,21 +232,24 @@ function M.new(deps)
       if not nl then break end
       local line = inst.lbuf:sub(1, nl - 1):gsub("\r$", "")
       inst.lbuf = inst.lbuf:sub(nl + 1)
-      if line:sub(1, 12) == "event=choose" then
+      if line:sub(1, 9) == "event=end" then
+        local n = line:match("^event=end choices=(%d+)$")
+        if inst.endCount or not n or #n > 3 then inst.choiceBad = true; inst.endCount = inst.endCount or -1
+        else inst.endCount = tonumber(n) end
+      elseif line:sub(1, 12) == "event=choose" then
         local id = line:match("^event=choose id=(%l+)$")
-        if inst.choice or inst.choiceBad or not (id and M.ACTIONS[id]) then
-          inst.choiceBad = true
-        else
-          inst.choice = id
-        end
+        inst.chooses = inst.chooses + 1
+        if inst.choice or not (id and M.ACTIONS[id]) then inst.choiceBad = true
+        else inst.choice = id end
       end
     end
     if #inst.lbuf > M.MAX_LINE then inst.lbuf = ""; inst.choiceBad = true end
+    tryComplete(inst)
   end
 
   local function launch(path, emit, target)
-    local inst = { buf = "", lbuf = "", emit = emit, target = target }
-    local function onExit(code, _, stderr)
+    local inst = { buf = "", lbuf = "", chooses = 0, emit = emit, target = target }
+    local function onExit(code, stdout, stderr)
       inst.exited = true
       stop(inst.readyTimer); stop(inst.retryTimer)
       local mine = cur == inst
@@ -212,8 +259,17 @@ function M.new(deps)
       if code == 0 then -- window was shown and closed
         if inst.emit then
           sending = true -- ignore F18 until the choice has settled and been delivered
-          local ok = pcall(deps.after, M.SETTLE, function() settle(inst) end)
-          if not ok then sending = false end
+          inst.exitedClean = true
+          local ok, tm = pcall(deps.after, M.COMPLETE_WAIT, function()
+            if inst.settled then return end
+            inst.settled = true
+            sending = false
+            deps.log("glass-wheel exited 0 without a final event=end line; nothing sent (end=" .. tostring(inst.endCount) .. " choice=" .. tostring(inst.choice) .. " buf=" .. inst.lbuf:sub(1, 60) .. ")")
+            deps.notify("Wheel action not sent: incomplete output")
+          end)
+          if ok then inst.waitTimer = tm else sending = false; return end
+          if type(stdout) == "string" and stdout ~= "" then feed(inst, stdout) end
+          tryComplete(inst)
         end
         return
       end
@@ -279,6 +335,13 @@ function M.new(deps)
     end
     if not emit and why then deps.notify("Wheel is preview only: " .. why) end
     launch(path, emit, target)
+  end
+
+  -- Hammerspoon reload/quit: release anything still held, synchronously.
+  function self.shutdown()
+    stopped = true
+    sending = false
+    release()
   end
 
   function self.active() return cur ~= nil or sending end

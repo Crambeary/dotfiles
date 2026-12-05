@@ -15,11 +15,27 @@ use gpui::{
 };
 use std::ffi::c_void;
 use std::ptr::NonNull;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const OPEN_MS: f32 = 160.0;
 const SEAM_DEG: f32 = 3.0;
 const FLASH: Duration = Duration::from_millis(700);
+/// With --emit the launcher delivers the chord after we exit, so keep the window up only
+/// briefly: the longer it lives, the more the focus can drift away from the target.
+const FLASH_EMIT: Duration = Duration::from_millis(150);
+/// Number of `event=choose` lines printed; reported by `event=end` so the launcher knows
+/// the output is complete and exactly how many choices to expect.
+pub static CHOICES: AtomicUsize = AtomicUsize::new(0);
+
+/// The very last stdout line of a normal quit with --emit (never printed after SIGTERM or a
+/// crash). It is printed BEFORE `cx.quit()` because quitting terminates the process without
+/// returning from `run`.
+fn print_end() {
+    use std::io::Write;
+    println!("event=end choices={}", CHOICES.load(Ordering::SeqCst));
+    let _ = std::io::stdout().flush();
+}
 
 #[derive(Clone, Debug)]
 pub struct Config {
@@ -122,6 +138,7 @@ impl WheelView {
         self.events.push(format!("dismiss:{why}"));
         println!("event=dismiss reason={why} after_ms={}", self.opened.elapsed().as_millis());
         window.remove_window();
+        if self.emit { print_end(); }
         cx.quit();
     }
 
@@ -139,6 +156,7 @@ impl WheelView {
         // This process never sends key events. With --emit it reports the choice once
         // (`finished` guards that) and the launcher validates and delivers it after exit.
         if self.emit {
+            CHOICES.fetch_add(1, Ordering::SeqCst);
             println!("event=choose id={}", id.wire());
         } else {
             println!(
@@ -148,10 +166,12 @@ impl WheelView {
         }
         self.flash = Some((id, Instant::now()));
         cx.notify();
+        let emit = self.emit;
         cx.spawn_in(window, async move |this, cx| {
-            cx.background_executor().timer(FLASH).await;
+            cx.background_executor().timer(if emit { FLASH_EMIT } else { FLASH }).await;
             this.update_in(cx, |_this, window, cx| {
                 window.remove_window();
+                if emit { print_end(); }
                 cx.quit();
             })
             .ok();

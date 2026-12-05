@@ -13,7 +13,7 @@ hs.accessibilityState(true)
 
 -- Load lazily-initialised extensions now. Their first use inside the F18 tap callback is
 -- slow enough for macOS to give up on the tap and deliver that F18 to the front app.
-require("hs.task"); require("hs.alert"); require("hs.application"); require("hs.settings")
+require("hs.task"); require("hs.alert"); require("hs.application"); require("hs.settings"); require("hs.axuielement")
 
 local KEY_F18 = 79 -- kVK_F18
 local GAP = 0.02
@@ -199,11 +199,24 @@ local wheel = glassWheel.new({
   frontmost = function()
     local app = hs.application.frontmostApplication()
     if not app then return nil end
-    return { pid = app:pid(), bundle = app:bundleID() }
+    local t = { pid = app:pid(), bundle = app:bundleID() }
+    local okw, win = pcall(function() return app:focusedWindow() end)
+    if okw and win then t.win = win:id() end
+    -- Focused UI element (e.g. which text field). Compared by identity; nil if unavailable.
+    local oke, el = pcall(function() return hs.axuielement.applicationElement(app):attributeValue("AXFocusedUIElement") end)
+    if oke and el then t.focus = el end
+    return t
   end,
   post = function(key, isDown) hs.eventtap.event.newKeyEvent(key, isDown):post() end,
   notify = function(msg) hs.alert.show(msg, 2) end,
 })
+
+-- Reload/quit while a chord is mid-flight: release held keys synchronously.
+local prevShutdown = hs.shutdownCallback
+hs.shutdownCallback = function()
+  pcall(wheel.shutdown)
+  if prevShutdown then prevShutdown() end
+end
 
 local swallowing = false
 
