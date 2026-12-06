@@ -1,0 +1,13 @@
+{{ if eq .chezmoi.os "darwin" -}}
+#!/bin/bash
+# config: {{ include "private_dot_config/aerospace-swipe/config.json" | sha256sum }}
+set -euo pipefail
+
+service="gui/$(id -u)/com.acsandmann.swipe"
+if /bin/launchctl print "$service" >/dev/null 2>&1; then
+  /bin/launchctl kickstart -k "$service"
+fi
+{{ else -}}
+#!/bin/sh
+exit 0
+{{ end -}}

@@ -1,0 +1,53 @@
+#!/bin/bash
+set -euo pipefail
+
+# No release binaries are published. Build the reviewed revision on this Mac.
+revision=7e06fe41e0deff786a643bf4d56963104c459c12
+source_dir="$HOME/.local/share/aerospace-swipe"
+plist="$HOME/Library/LaunchAgents/com.acsandmann.swipe.plist"
+
+if [[ $(uname -s) != Darwin ]]; then
+  echo "aerospace-swipe requires macOS." >&2
+  exit 1
+fi
+if [[ -e "$source_dir" || -e "$plist" ]]; then
+  echo "An aerospace-swipe installation or LaunchAgent already exists; leaving it untouched." >&2
+  exit 1
+fi
+for tool in git make clang python3 codesign; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "Missing $tool; install Xcode Command Line Tools and try again." >&2
+    exit 1
+  fi
+done
+
+mkdir -p "$(dirname "$source_dir")" "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
+git clone --no-checkout https://github.com/acsandmann/aerospace-swipe.git "$source_dir"
+git -C "$source_dir" checkout --detach "$revision"
+
+# Keep the runtime lock and logs in the user's installation and log folders.
+python3 - "$source_dir" <<'PY'
+from pathlib import Path
+import plistlib
+import sys
+
+root = Path(sys.argv[1])
+source = root / "src/main.m"
+text = source.read_text()
+lines = text.splitlines(keepends=True)
+matches = [i for i, line in enumerate(lines) if "snprintf(buffer, 256," in line and "lock" in line]
+if len(matches) != 1:
+    raise SystemExit("Unexpected upstream lock-file code; install stopped")
+lines[matches[0]] = '\tsnprintf(buffer, 256, "%s/.local/share/aerospace-swipe/swipe.lock", getenv("HOME"));\n'
+source.write_text("".join(lines))
+
+template = root / "com.acsandmann.swipe.plist.in"
+data = plistlib.loads(template.read_bytes())
+data["StandardOutPath"] = str(Path.home() / "Library/Logs/aerospace-swipe.out.log")
+data["StandardErrorPath"] = str(Path.home() / "Library/Logs/aerospace-swipe.err.log")
+template.write_bytes(plistlib.dumps(data, sort_keys=False))
+PY
+
+make -C "$source_dir" all bundle install_plist
+launchctl bootstrap "gui/$(id -u)" "$plist"
+echo "Installed aerospace-swipe. Enable AerospaceSwipe in macOS Accessibility settings when prompted."

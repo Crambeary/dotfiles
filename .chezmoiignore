@@ -177,6 +177,9 @@ install-powershell7.cmd
 # macOS only files
 {{ if ne .chezmoi.os "darwin" }}
 .aerospace.toml
+.config/aerospace-swipe
+.config/aerospace-swipe/**
+.local/bin/install-aerospace-swipe
 .local/bin/deskflow-karabiner
 .local/bin/hc-fresh-path
 .config/sketchybar/**

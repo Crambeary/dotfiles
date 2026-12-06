@@ -326,6 +326,29 @@ brew install --cask nikitabobko/tap/aerospace
 xcode-select --install
 ```
 
+### AeroSpace trackpad swipes
+
+Chezmoi manages `~/.config/aerospace-swipe/config.json`: a three-finger
+horizontal swipe cycles nonempty workspaces on the focused monitor, with
+wraparound. The direction is reversed from aerospace-swipe's default.
+
+To install [aerospace-swipe](https://github.com/acsandmann/aerospace-swipe)
+on a Mac, first apply the dotfiles, then run:
+
+```sh
+~/.local/bin/install-aerospace-swipe
+```
+
+The installer builds a pinned upstream commit with Xcode Command Line Tools
+and registers its login LaunchAgent. It keeps the source and app under
+`~/.local/share/aerospace-swipe`, with logs under `~/Library/Logs`. It adjusts
+the upstream lock and log paths; it will not replace an existing installation
+or LaunchAgent. Grant AerospaceSwipe Accessibility access when prompted. If an
+install fails partway through, inspect and remove the incomplete installation
+before retrying. Config changes applied by chezmoi restart a running service.
+The project has no release assets for mise to install; update the pinned
+revision in the installer deliberately after reviewing upstream changes.
+
 MeetingBar can be installed with `brew install --cask meetingbar`. FortiClient
 is normally supplied by the organization providing the VPN. Both are optional:
 
