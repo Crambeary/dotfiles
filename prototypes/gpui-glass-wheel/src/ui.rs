@@ -20,6 +20,43 @@ use std::time::{Duration, Instant};
 const OPEN_MS: f32 = 160.0;
 const SEAM_DEG: f32 = 3.0;
 const FLASH: Duration = Duration::from_millis(700);
+const MILLISECONDS_PER_SECOND: f32 = 1000.0;
+const ICON_STROKE_WIDTH: f32 = 2.2;
+const ICON_VERTICAL_OFFSET: f32 = 26.0;
+const RING_HUB_GAP: f32 = 4.0;
+const RING_OUTER_INSET: f32 = 5.0;
+const CONTENT_START_SCALE: f32 = 0.86;
+const CONTENT_SCALE_GROWTH: f32 = 0.14;
+const BACKDROP_START_SCALE: f32 = 0.78;
+const BACKDROP_SCALE_GROWTH: f32 = 0.22;
+const BACKDROP_RESIZE_EPSILON: f32 = 0.01;
+const LABEL_WIDTH: f32 = 116.0;
+const LABEL_VERTICAL_OFFSET: f32 = 4.0;
+const SECTOR_FLASH_OPACITY: f32 = 0.42;
+const SECTOR_HOVER_OPACITY: f32 = 0.24;
+const SECTOR_PLAIN_OPACITY: f32 = 0.10;
+const SECTOR_GLASS_OPACITY: f32 = 0.07;
+const ICON_OPACITY: f32 = 0.95;
+const HUB_HOVER_LIGHTNESS: f32 = 0.25;
+const HUB_HOVER_OPACITY: f32 = 0.55;
+const HUB_IDLE_OPACITY: f32 = 0.38;
+const EDGE_INSET: f32 = 0.5;
+const EDGE_STROKE_WIDTH: f32 = 1.0;
+const EDGE_OPACITY: f32 = 0.28;
+const PLAIN_BACKGROUND: (f32, f32, f32, f32) = (0.62, 0.15, 0.07, 0.94);
+const PLAIN_BORDER_OPACITY: f32 = 0.15;
+const TITLE_TEXT_SIZE: f32 = 15.0;
+const SUBTITLE_TEXT_SIZE: f32 = 10.5;
+const SUBTITLE_OPACITY: f32 = 0.85;
+const CLOSE_WIDTH: f32 = 40.0;
+const CLOSE_HEIGHT: f32 = 34.0;
+const CLOSE_VERTICAL_OFFSET: f32 = 21.0;
+const CLOSE_TEXT_SIZE: f32 = 24.0;
+const CLOSE_OPACITY: f32 = 0.92;
+const PREVIEW_WIDTH: f32 = 60.0;
+const PREVIEW_VERTICAL_OFFSET: f32 = 12.0;
+const PREVIEW_TEXT_SIZE: f32 = 8.5;
+const PREVIEW_COLOR: (f32, f32, f32, f32) = (0.12, 0.95, 0.65, 0.95);
 /// With --emit the launcher delivers the chord after we exit, so keep the window up only
 /// briefly: the longer it lives, the more the focus can drift away from the target.
 const FLASH_EMIT: Duration = Duration::from_millis(150);
@@ -229,7 +266,7 @@ fn stroke_style(width: f32) -> PathBuilder {
 }
 
 fn polyline(c: Point<Pixels>, pts: &[(f32, f32)]) -> Option<Path> {
-    let mut b = stroke_style(2.2);
+    let mut b = stroke_style(ICON_STROKE_WIDTH);
     b.move_to(pt(c, pts[0].0, pts[0].1));
     for p in &pts[1..] {
         b.line_to(pt(c, p.0, p.1));
@@ -243,7 +280,7 @@ fn icon_paths(id: ActionId, c: Point<Pixels>) -> Vec<Path> {
     match id {
         ActionId::Spokenly => {
             // Microphone capsule + cradle + stand.
-            let mut b = stroke_style(2.2);
+            let mut b = stroke_style(ICON_STROKE_WIDTH);
             b.move_to(pt(c, -5.0, -6.0));
             b.arc_to(point(px(5.0), px(5.0)), px(0.0), false, true, pt(c, 5.0, -6.0));
             b.line_to(pt(c, 5.0, 1.0));
@@ -283,42 +320,42 @@ struct PaintState {
 
 fn paint_wheel(bounds: Bounds<Pixels>, s: PaintState, window: &mut Window) {
     let c = bounds.center();
-    let scale = 0.86 + 0.14 * s.p;
-    let r_in = (HUB_RADIUS + 4.0) * scale;
-    let r_out = (OUTER_RADIUS - 5.0) * scale;
+    let scale = CONTENT_START_SCALE + CONTENT_SCALE_GROWTH * s.p;
+    let r_in = (HUB_RADIUS + RING_HUB_GAP) * scale;
+    let r_out = (OUTER_RADIUS - RING_OUTER_INSET) * scale;
     let plain = s.backdrop == Backdrop::Plain;
     for id in ActionId::ALL {
         let hot = s.hovered == Some(Target::Action(id));
         let flashed = s.flash == Some(id);
-        let a = if flashed { 0.42 } else if hot { 0.24 } else if plain { 0.10 } else { 0.07 };
+        let a = if flashed { SECTOR_FLASH_OPACITY } else if hot { SECTOR_HOVER_OPACITY } else if plain { SECTOR_PLAIN_OPACITY } else { SECTOR_GLASS_OPACITY };
         let (a0, a1) = sector_angles(id, SEAM_DEG);
         if let Some(path) = sector_path(c, r_in, r_out, a0, a1) {
             window.paint_path(path, white(a * s.p));
         }
         let (lx, ly) = label_center(id);
-        for path in icon_paths(id, pt(c, lx * scale, ly * scale - 26.0)) {
-            window.paint_path(path, white(0.95 * s.p));
+        for path in icon_paths(id, pt(c, lx * scale, ly * scale - ICON_VERTICAL_OFFSET)) {
+            window.paint_path(path, white(ICON_OPACITY * s.p));
         }
     }
     let hub_hot = s.hovered == Some(Target::Close);
     if let Some(path) = circle_path(c, HUB_RADIUS * scale, None) {
-        window.paint_path(path, hsla(0.0, 0.0, if hub_hot { 0.25 } else { 0.0 }, if hub_hot { 0.55 } else { 0.38 } * s.p));
+        window.paint_path(path, hsla(0.0, 0.0, if hub_hot { HUB_HOVER_LIGHTNESS } else { 0.0 }, if hub_hot { HUB_HOVER_OPACITY } else { HUB_IDLE_OPACITY } * s.p));
     }
     // Edge definition: glass has no hard border of its own.
-    if let Some(path) = circle_path(c, (OUTER_RADIUS - 0.5) * scale, Some(1.0)) {
-        window.paint_path(path, white(0.28 * s.p));
+    if let Some(path) = circle_path(c, (OUTER_RADIUS - EDGE_INSET) * scale, Some(EDGE_STROKE_WIDTH)) {
+        window.paint_path(path, white(EDGE_OPACITY * s.p));
     }
 }
 
 impl Render for WheelView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let elapsed = self.opened.elapsed().as_secs_f32() * 1000.0;
+        let elapsed = self.opened.elapsed().as_secs_f32() * MILLISECONDS_PER_SECOND;
         let p = open_progress(elapsed, OPEN_MS);
-        let diameter = 2.0 * OUTER_RADIUS * (0.78 + 0.22 * p);
+        let diameter = 2.0 * OUTER_RADIUS * (BACKDROP_START_SCALE + BACKDROP_SCALE_GROWTH * p);
         // Window-level setup must not depend on a native backdrop (plain / failed native view).
         platform::configure_panel(window);
         if let Some(n) = &self.native {
-            if (diameter - self.last_diameter).abs() > 0.01 {
+            if (diameter - self.last_diameter).abs() > BACKDROP_RESIZE_EPSILON {
                 platform::set_backdrop_geometry(n.raw, self.backdrop, diameter);
                 self.last_diameter = diameter;
             }
@@ -347,12 +384,12 @@ impl Render for WheelView {
             Some(n) => backdrop.child(n.handle.clone()),
             None => backdrop
                 .rounded_full()
-                .bg(hsla(0.62, 0.15, 0.07, 0.94 * p))
+                .bg(hsla(PLAIN_BACKGROUND.0, PLAIN_BACKGROUND.1, PLAIN_BACKGROUND.2, PLAIN_BACKGROUND.3 * p))
                 .border_1()
-                .border_color(white(0.15)),
+                .border_color(white(PLAIN_BORDER_OPACITY)),
         };
 
-        let scale = 0.86 + 0.14 * p;
+        let scale = CONTENT_START_SCALE + CONTENT_SCALE_GROWTH * p;
         let mut labels = Vec::new();
         for id in ActionId::ALL {
             let spec = id.spec();
@@ -366,28 +403,28 @@ impl Render for WheelView {
             labels.push(
                 div()
                     .absolute()
-                    .left(px(WINDOW_SIZE / 2.0 + lx * scale - 58.0))
-                    .top(px(WINDOW_SIZE / 2.0 + ly * scale - 4.0))
-                    .w(px(116.0))
+                    .left(px(WINDOW_SIZE / 2.0 + lx * scale - LABEL_WIDTH / 2.0))
+                    .top(px(WINDOW_SIZE / 2.0 + ly * scale - LABEL_VERTICAL_OFFSET))
+                    .w(px(LABEL_WIDTH))
                     .flex()
                     .flex_col()
                     .items_center()
                     .font_family("Helvetica Neue").text_color(white(1.0))
-                    .child(div().text_size(px(15.0)).font_weight(FontWeight::BOLD).child(spec.title))
-                    .child(div().text_size(px(10.5)).text_color(white(0.85)).child(subtitle)),
+                    .child(div().text_size(px(TITLE_TEXT_SIZE)).font_weight(FontWeight::BOLD).child(spec.title))
+                    .child(div().text_size(px(SUBTITLE_TEXT_SIZE)).text_color(white(SUBTITLE_OPACITY)).child(subtitle)),
             );
         }
         let close = div()
             .absolute()
-            .left(px(WINDOW_SIZE / 2.0 - 20.0))
-            .top(px(WINDOW_SIZE / 2.0 - 21.0))
-            .w(px(40.0))
-            .h(px(34.0))
+            .left(px(WINDOW_SIZE / 2.0 - CLOSE_WIDTH / 2.0))
+            .top(px(WINDOW_SIZE / 2.0 - CLOSE_VERTICAL_OFFSET))
+            .w(px(CLOSE_WIDTH))
+            .h(px(CLOSE_HEIGHT))
             .flex()
             .items_center()
             .justify_center()
-            .font_family("Helvetica Neue").text_size(px(24.0))
-            .text_color(white(0.92))
+            .font_family("Helvetica Neue").text_size(px(CLOSE_TEXT_SIZE))
+            .text_color(white(CLOSE_OPACITY))
             .child("×");
 
         div()
@@ -437,15 +474,15 @@ impl Render for WheelView {
                     .children((!self.emit).then(|| {
                         div()
                             .absolute()
-                            .left(px(WINDOW_SIZE / 2.0 - 30.0))
-                            .top(px(WINDOW_SIZE / 2.0 + 12.0))
-                            .w(px(60.0))
+                            .left(px(WINDOW_SIZE / 2.0 - PREVIEW_WIDTH / 2.0))
+                            .top(px(WINDOW_SIZE / 2.0 + PREVIEW_VERTICAL_OFFSET))
+                            .w(px(PREVIEW_WIDTH))
                             .flex()
                             .justify_center()
                             .font_family("Helvetica Neue")
-                            .text_size(px(8.5))
+                            .text_size(px(PREVIEW_TEXT_SIZE))
                             .font_weight(FontWeight::BOLD)
-                            .text_color(hsla(0.12, 0.95, 0.65, 0.95))
+                            .text_color(hsla(PREVIEW_COLOR.0, PREVIEW_COLOR.1, PREVIEW_COLOR.2, PREVIEW_COLOR.3))
                             .child("PREVIEW")
                     })),
             )

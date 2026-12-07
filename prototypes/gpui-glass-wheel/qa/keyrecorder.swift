@@ -17,8 +17,9 @@ if let i = args.firstIndex(of: "--poke-on-first-event"), i + 1 < args.count { po
 FileManager.default.createFile(atPath: logPath, contents: nil)
 let log = FileHandle(forWritingAtPath: logPath)!
 let t0 = Date()
+let millisecondsPerSecond = 1000.0
 func emit(_ s: String) {
-    let ms = Int(Date().timeIntervalSince(t0) * 1000)
+    let ms = Int(Date().timeIntervalSince(t0) * millisecondsPerSecond)
     log.write(Data("\(ms) \(name) \(s)\n".utf8))
     try? log.synchronize()
 }

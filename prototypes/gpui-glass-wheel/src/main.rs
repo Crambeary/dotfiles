@@ -1,5 +1,5 @@
 use gpui_glass_wheel::actions::ActionId;
-use gpui_glass_wheel::geometry::{label_center, WINDOW_SIZE};
+use gpui_glass_wheel::geometry::{label_center, OUTER_RADIUS, WINDOW_SIZE};
 use gpui_glass_wheel::placement::{global_rects, place, Rect};
 use gpui_glass_wheel::platform::{self, Backdrop, MouseKind};
 use gpui_glass_wheel::ui::{Config, Native, WheelView};
@@ -40,15 +40,22 @@ impl log::Log for StderrLog {
 ///  * 2  : bad arguments (a usage bug, not a startup failure).
 ///  * anything else (panic 101, signals, ...): ambiguous crash; the launcher opens nothing.
 const EXIT_STARTUP_FAILURE: i32 = 70;
+const EXIT_BAD_ARGUMENTS: i32 = 2;
+const DEFAULT_TIMEOUT_SECONDS: u64 = 15;
+const FALLBACK_CURSOR_POSITION: (f32, f32) = (400.0, 300.0);
+const SELFTEST_INITIAL_DELAY_MS: u64 = 700;
+const SELFTEST_HOVER_DELAY_MS: u64 = 120;
+const SELFTEST_BEFORE_CLICK_DELAY_MS: u64 = 80;
+const SELFTEST_AFTER_CLICK_DELAY_MS: u64 = 150;
 
 fn fail(msg: &str) -> ! {
     eprintln!("{msg}");
-    std::process::exit(2);
+    std::process::exit(EXIT_BAD_ARGUMENTS);
 }
 
 fn main() {
     let _ = log::set_logger(&StderrLog).map(|()| log::set_max_level(log::LevelFilter::Error));
-    let mut cfg = Config { timeout: Some(Duration::from_secs(15)), backdrop: Backdrop::Glass, emit: false };
+    let mut cfg = Config { timeout: Some(Duration::from_secs(DEFAULT_TIMEOUT_SECONDS)), backdrop: Backdrop::Glass, emit: false };
     let mut at: Option<(f32, f32)> = None;
     let mut selftest = false;
     let mut args = std::env::args().skip(1);
@@ -56,7 +63,7 @@ fn main() {
         match a.as_str() {
             "--live" => {
                 eprintln!("--live was removed: this binary never sends key events; use --emit and let the launcher deliver (see README)\n{HELP}");
-                std::process::exit(2);
+                std::process::exit(EXIT_BAD_ARGUMENTS);
             }
             "--selftest" => selftest = true,
             "--emit" => cfg.emit = true,
@@ -77,7 +84,7 @@ fn main() {
                 }
             }
             "--timeout" => {
-                let s: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(15);
+                let s: u64 = args.next().and_then(|s| s.parse().ok()).unwrap_or(DEFAULT_TIMEOUT_SECONDS);
                 cfg.timeout = (s > 0).then(|| Duration::from_secs(s));
             }
             "-h" | "--help" => return print!("{HELP}"),
@@ -90,7 +97,7 @@ fn main() {
         // An overlay, not an app: no Dock icon, no menu bar.
         cx.set_activation_policy(ActivationPolicy::Accessory);
 
-        let cursor = at.or_else(platform::cursor_location).unwrap_or((400.0, 300.0));
+        let cursor = at.or_else(platform::cursor_location).unwrap_or(FALLBACK_CURSOR_POSITION);
         let displays: Vec<_> = cx.displays();
         // GPUI reports every display at origin (0, 0); take the real global origins from
         // CoreGraphics, the same space as the cursor and `--at`.
@@ -134,7 +141,7 @@ fn main() {
                     ..Default::default()
                 },
                 move |window, cx| {
-                    let (native, kind) = match platform::make_backdrop(cfg2.backdrop, 292.0) {
+                    let (native, kind) = match platform::make_backdrop(cfg2.backdrop, 2.0 * OUTER_RADIUS) {
                         Some((raw, kind)) => {
                             // SAFETY: `raw` is a fresh +1 NSView with no superview.
                             let made = unsafe { NativeView::new(raw, window, cx) };
@@ -183,7 +190,7 @@ async fn run_selftest(view_handle: WindowHandle<WheelView>, before_front: Option
     let exec = cx.background_executor().clone();
     {
         let wait = |ms: u64| exec.timer(Duration::from_millis(ms));
-        wait(700).await;
+        wait(SELFTEST_INITIAL_DELAY_MS).await;
         let raw = view_handle
             .update(cx, |v, _, _| v.native.as_ref().map(|n| n.raw))
             .ok()
@@ -207,15 +214,15 @@ async fn run_selftest(view_handle: WindowHandle<WheelView>, before_front: Option
         moves.push(("Close".into(), c, c));
         for (name, x, y) in moves {
             platform::post_mouse(raw, MouseKind::Move, x, y);
-            wait(120).await;
+            wait(SELFTEST_HOVER_DELAY_MS).await;
             let hovered = view_handle.update(cx, |v, _, _| format!("{:?}", v.hovered)).unwrap_or_default();
             println!("CHECK hover_at_{name}={hovered}");
         }
         // Click a sector (dry-run) and confirm the wheel reports an action.
         platform::post_mouse(raw, MouseKind::Move, c + label_center(ActionId::Cancel).0, c + label_center(ActionId::Cancel).1);
-        wait(80).await;
+        wait(SELFTEST_BEFORE_CLICK_DELAY_MS).await;
         platform::post_mouse(raw, MouseKind::Down, c + label_center(ActionId::Cancel).0, c + label_center(ActionId::Cancel).1);
-        wait(150).await;
+        wait(SELFTEST_AFTER_CLICK_DELAY_MS).await;
         let evs = view_handle.update(cx, |v, _, _| v.events.clone()).unwrap_or_default();
         println!("CHECK events_after_click={evs:?}");
         println!("CHECK frontmost_pid_after={:?}", platform::frontmost_pid());

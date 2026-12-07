@@ -1,6 +1,8 @@
 //! Pure decisions for dismissal and for when an action may be accepted.
 use std::time::Duration;
 
+const DISMISS_GRACE_MARGIN: Duration = Duration::from_millis(10);
+
 /// What to do when the panel reports an activation change.
 #[derive(Debug, PartialEq, Eq)]
 pub enum Deactivation {
@@ -21,7 +23,7 @@ pub fn on_activation_change(active: bool, since_open: Duration, grace: Duration)
         Deactivation::Dismiss
     } else {
         // Just past the end of the grace period.
-        Deactivation::DismissAfter(grace - since_open + Duration::from_millis(10))
+        Deactivation::DismissAfter(grace - since_open + DISMISS_GRACE_MARGIN)
     }
 }
 

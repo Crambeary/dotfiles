@@ -8,6 +8,17 @@ use objc2::runtime::{AnyClass, AnyObject, Bool};
 use std::ffi::{c_void, CStr};
 use std::ptr::{self, NonNull};
 
+const NS_VISUAL_EFFECT_MATERIAL_HUD_WINDOW: isize = 13;
+const NS_VISUAL_EFFECT_BLEND_BEHIND_WINDOW: isize = 0;
+const NS_VISUAL_EFFECT_STATE_ACTIVE: isize = 1;
+const NS_WINDOW_STYLE_TITLED: usize = 1;
+const NS_WINDOW_STYLE_NONACTIVATING_PANEL: usize = 1 << 7;
+const NS_EVENT_LEFT_MOUSE_DOWN: usize = 1;
+const NS_EVENT_LEFT_MOUSE_UP: usize = 2;
+const NS_EVENT_MOUSE_MOVED: usize = 5;
+const MAX_VIEW_TREE_DEPTH: usize = 6;
+const GLASS_TINT: (f64, f64, f64, f64) = (0.04, 0.05, 0.08, 0.32);
+
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct CGPoint {
@@ -123,7 +134,7 @@ pub fn make_backdrop(prefer: Backdrop, diameter: f32) -> Option<(NonNull<c_void>
                     // Regular glass; a dark tint keeps white labels legible on bright wallpaper.
                     let tint: *mut AnyObject = msg_send![
                         class(c"NSColor")?,
-                        colorWithSRGBRed: 0.04f64, green: 0.05f64, blue: 0.08f64, alpha: 0.32f64
+                        colorWithSRGBRed: GLASS_TINT.0, green: GLASS_TINT.1, blue: GLASS_TINT.2, alpha: GLASS_TINT.3
                     ];
                     let _: () = msg_send![v, setTintColor: tint];
                     let nn = nn.cast();
@@ -135,9 +146,9 @@ pub fn make_backdrop(prefer: Backdrop, diameter: f32) -> Option<(NonNull<c_void>
         let cls = class(c"NSVisualEffectView")?;
         let v: *mut AnyObject = msg_send![cls, new];
         let nn = NonNull::new(v)?.cast();
-        let _: () = msg_send![v, setMaterial: 13isize]; // NSVisualEffectMaterialHUDWindow
-        let _: () = msg_send![v, setBlendingMode: 0isize]; // behindWindow
-        let _: () = msg_send![v, setState: 1isize]; // active
+        let _: () = msg_send![v, setMaterial: NS_VISUAL_EFFECT_MATERIAL_HUD_WINDOW];
+        let _: () = msg_send![v, setBlendingMode: NS_VISUAL_EFFECT_BLEND_BEHIND_WINDOW];
+        let _: () = msg_send![v, setState: NS_VISUAL_EFFECT_STATE_ACTIVE];
         let _: () = msg_send![v, setWantsLayer: Bool::YES];
         set_backdrop_geometry(nn, Backdrop::Blur, diameter);
         Some((nn, Backdrop::Blur))
@@ -195,8 +206,8 @@ pub fn configure_panel(window: &gpui::Window) {
         }
         let _: () = msg_send![w, setHasShadow: Bool::NO];
         let mask: usize = msg_send![w, styleMask];
-        if mask & 1 != 0 {
-            let _: () = msg_send![w, setStyleMask: mask & !1usize];
+        if mask & NS_WINDOW_STYLE_TITLED != 0 {
+            let _: () = msg_send![w, setStyleMask: mask & !NS_WINDOW_STYLE_TITLED];
         }
     }
 }
@@ -270,7 +281,7 @@ pub fn describe_window(view: NonNull<c_void>) -> Vec<(String, String)> {
         out.push(("window_style_mask".into(), format!("{mask:#x}")));
         let has_shadow: Bool = msg_send![w, hasShadow];
         out.push(("window_has_shadow".into(), has_shadow.as_bool().to_string()));
-        out.push(("window_nonactivating_mask".into(), ((mask & (1 << 7)) != 0).to_string()));
+        out.push(("window_nonactivating_mask".into(), ((mask & NS_WINDOW_STYLE_NONACTIVATING_PANEL) != 0).to_string()));
         out.push(("window_frame_bottom_left".into(), fmt_rect(frame)));
         out.push(("backdrop_frame_in_superview".into(), fmt_rect(vframe)));
         let glass_cls = class(c"NSGlassEffectView");
@@ -294,7 +305,7 @@ pub fn describe_window(view: NonNull<c_void>) -> Vec<(String, String)> {
 }
 
 unsafe fn walk(v: *mut AnyObject, depth: usize, out: &mut String) {
-    if v.is_null() || depth > 6 {
+    if v.is_null() || depth > MAX_VIEW_TREE_DEPTH {
         return;
     }
     out.push_str(&format!("{}{}; ", "-".repeat(depth), cls_name(v)));
@@ -327,9 +338,9 @@ pub fn post_mouse(view: NonNull<c_void>, kind: MouseKind, x: f32, y: f32) {
         let loc = CGPoint { x: x as f64, y: cframe.size.h - y as f64 };
         let num: isize = msg_send![w, windowNumber];
         let (ty, clicks, pressure): (usize, isize, f32) = match kind {
-            MouseKind::Move => (5, 0, 0.0), // NSEventTypeMouseMoved
-            MouseKind::Down => (1, 1, 1.0), // NSEventTypeLeftMouseDown
-            MouseKind::Up => (2, 1, 0.0),   // NSEventTypeLeftMouseUp
+            MouseKind::Move => (NS_EVENT_MOUSE_MOVED, 0, 0.0),
+            MouseKind::Down => (NS_EVENT_LEFT_MOUSE_DOWN, 1, 1.0),
+            MouseKind::Up => (NS_EVENT_LEFT_MOUSE_UP, 1, 0.0),
         };
         let ev: *mut AnyObject = msg_send![
             class(c"NSEvent").unwrap(),

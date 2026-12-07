@@ -64,6 +64,8 @@ M.GAP = 0.02 -- seconds between key events (as the Lua menu)
 M.COMPLETE_WAIT = 1.0 -- after a clean exit, how long to wait for the result line
 M.RELEASE_RETRIES = 5 -- attempts to release a key whose key-up failed to post
 M.MAX_TAIL = 4096 -- bytes kept from each output source for the result line
+local READY_BUFFER_BYTES = 256
+local WHEEL_TIMEOUT_SECONDS = 15
 M.ACTIONS = { -- wire id -> chord (names are hs.eventtap key names)
   spokenly = { mods = { "cmd", "alt", "shift" }, key = "d" },
   quicksend = { mods = {}, key = "return" },
@@ -280,7 +282,7 @@ function M.new(deps)
     end
     local function onOutput(_, out) -- task is nil for a final chunk
       if not inst.ready and type(out) == "string" then
-        inst.buf = (inst.buf .. out):sub(-256)
+        inst.buf = (inst.buf .. out):sub(-READY_BUFFER_BYTES)
         if inst.buf:find(M.READY_MARKER, 1, true) then
           inst.ready = true
           stop(inst.readyTimer)
@@ -293,7 +295,7 @@ function M.new(deps)
       end
       return true
     end
-    local args = { "--timeout", "15" }
+    local args = { "--timeout", tostring(WHEEL_TIMEOUT_SECONDS) }
     if emit then args[#args + 1] = "--emit" end
     inst.task = deps.newTask(path, args, onExit, onOutput)
     if not (inst.task and inst.task:start()) then

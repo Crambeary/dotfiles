@@ -1,5 +1,16 @@
 //! The four wheel actions and the key chords they emit, as a pure plan.
 
+const MAC_KEY_COMMAND: u16 = 55;
+const MAC_KEY_SHIFT: u16 = 56;
+const MAC_KEY_OPTION: u16 = 58;
+const MAC_KEY_D: u16 = 2;
+const MAC_KEY_RETURN: u16 = 36;
+const MAC_KEY_ESCAPE: u16 = 53;
+const MAC_KEY_2: u16 = 19;
+const CG_EVENT_FLAG_COMMAND: u64 = 0x0010_0000;
+const CG_EVENT_FLAG_OPTION: u64 = 0x0008_0000;
+const CG_EVENT_FLAG_SHIFT: u64 = 0x0002_0000;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ActionId {
     Spokenly,
@@ -19,17 +30,17 @@ impl Modifier {
     /// macOS virtual key code (left-hand modifier).
     pub fn keycode(self) -> u16 {
         match self {
-            Modifier::Cmd => 55,
-            Modifier::Shift => 56,
-            Modifier::Alt => 58,
+            Modifier::Cmd => MAC_KEY_COMMAND,
+            Modifier::Shift => MAC_KEY_SHIFT,
+            Modifier::Alt => MAC_KEY_OPTION,
         }
     }
     /// CGEventFlags mask.
     pub fn flag(self) -> u64 {
         match self {
-            Modifier::Cmd => 0x0010_0000,
-            Modifier::Alt => 0x0008_0000,
-            Modifier::Shift => 0x0002_0000,
+            Modifier::Cmd => CG_EVENT_FLAG_COMMAND,
+            Modifier::Alt => CG_EVENT_FLAG_OPTION,
+            Modifier::Shift => CG_EVENT_FLAG_SHIFT,
         }
     }
 }
@@ -74,28 +85,28 @@ impl ActionId {
                 subtitle: "Start / stop",
                 chord_label: "Cmd-Option-Shift-D",
                 modifiers: &[Modifier::Cmd, Modifier::Alt, Modifier::Shift],
-                keycode: 2, // kVK_ANSI_D
+                keycode: MAC_KEY_D,
             },
             ActionId::QuickSend => ActionSpec {
                 title: "Quick send",
                 subtitle: "Stop + Enter",
                 chord_label: "Return",
                 modifiers: &[],
-                keycode: 36, // kVK_Return
+                keycode: MAC_KEY_RETURN,
             },
             ActionId::Cancel => ActionSpec {
                 title: "Cancel",
                 subtitle: "Discard speech",
                 chord_label: "Escape",
                 modifiers: &[],
-                keycode: 53, // kVK_Escape
+                keycode: MAC_KEY_ESCAPE,
             },
             ActionId::TextSniper => ActionSpec {
                 title: "TextSniper",
                 subtitle: "Capture text",
                 chord_label: "Cmd-Shift-2",
                 modifiers: &[Modifier::Cmd, Modifier::Shift],
-                keycode: 19, // kVK_ANSI_2
+                keycode: MAC_KEY_2,
             },
         }
     }

@@ -1,5 +1,10 @@
 -- Recognize a light four-finger tap without consuming trackpad events.
 local M = {}
+local REQUIRED_FINGERS = 4
+local TYPING_QUIET_PERIOD_SECONDS = 0.5
+local MAX_CENTROID_MOVEMENT = 0.03
+local MAX_SPREAD_CHANGE = 0.04
+local MAX_TAP_DURATION_SECONDS = 0.35
 
 function M.new(open)
   local devices = {}
@@ -28,28 +33,28 @@ function M.new(open)
       end
     end
     if gesture then state.invalid = true end
-    if count > 4 then state.invalid = true end
-    if count == 4 and not state.invalid then
-      x, y = x / 4, y / 4
+    if count > REQUIRED_FINGERS then state.invalid = true end
+    if count == REQUIRED_FINGERS and not state.invalid then
+      x, y = x / REQUIRED_FINGERS, y / REQUIRED_FINGERS
       local spread = 0
       for _, touch in ipairs(touches) do
         if touch.touching then
           local p = touch.normalizedPosition
-          spread = spread + math.sqrt((p.x - x)^2 + (p.y - y)^2) / 4
+          spread = spread + math.sqrt((p.x - x)^2 + (p.y - y)^2) / REQUIRED_FINGERS
         end
       end
       if not state.started then
         state.started, state.x, state.y, state.spread = now, x, y, spread
-        if now - lastKey < 0.5 then state.invalid = true end
-      elseif state.lifting or math.sqrt((x - state.x)^2 + (y - state.y)^2) > 0.03
-        or math.abs(spread - state.spread) > 0.04 then
+        if now - lastKey < TYPING_QUIET_PERIOD_SECONDS then state.invalid = true end
+      elseif state.lifting or math.sqrt((x - state.x)^2 + (y - state.y)^2) > MAX_CENTROID_MOVEMENT
+        or math.abs(spread - state.spread) > MAX_SPREAD_CHANGE then
         state.invalid = true
       end
     elseif count > 0 and state.started then
       state.lifting = true
     end
     if count == 0 then
-      local fired = state.started and not state.invalid and now - state.started <= 0.35
+      local fired = state.started and not state.invalid and now - state.started <= MAX_TAP_DURATION_SECONDS
       state.started, state.invalid, state.lifting = nil, nil, nil
       if fired then open() end
     end

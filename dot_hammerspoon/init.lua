@@ -17,6 +17,7 @@ require("hs.task"); require("hs.alert"); require("hs.application"); require("hs.
 
 local KEY_F18 = 79 -- kVK_F18
 local GAP = 0.02
+local ALERT_DURATION_SECONDS = 2
 
 local function typeChord(modifiers, key)
   local steps = {}
@@ -208,7 +209,7 @@ local wheel = glassWheel.new({
     return t
   end,
   post = function(key, isDown) hs.eventtap.event.newKeyEvent(key, isDown):post() end,
-  notify = function(msg) hs.alert.show(msg, 2) end,
+  notify = function(msg) hs.alert.show(msg, ALERT_DURATION_SECONDS) end,
 })
 
 -- Reload/quit while a chord is mid-flight: release held keys synchronously.
