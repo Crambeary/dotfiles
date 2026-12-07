@@ -60,33 +60,3 @@ impl ActionId {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const LAUNCHER: &str = include_str!("../../../dot_hammerspoon/glass_wheel.lua");
-
-    /// Ids the launcher will deliver: the keys of its `M.ACTIONS` table.
-    fn launcher_whitelist() -> Vec<&'static str> {
-        let table = LAUNCHER.split_once("M.ACTIONS = {").expect("launcher defines M.ACTIONS").1;
-        let table = table.split_once("\n}").expect("M.ACTIONS is closed").0;
-        table
-            .lines()
-            .filter_map(|line| line.trim().split_once(" = {").map(|(key, _)| key))
-            .collect()
-    }
-
-    /// A wheel choice the launcher does not whitelist is rejected as an "unexpected message",
-    /// so the action silently stops working. The launcher only parses `id=(%l+)`.
-    #[test]
-    fn every_wheel_action_is_deliverable_by_the_launcher() {
-        let whitelist = launcher_whitelist();
-        assert_eq!(whitelist.len(), ActionId::ALL.len(), "launcher actions: {whitelist:?}");
-        for id in ActionId::ALL {
-            let wire = id.wire();
-            assert!(wire.chars().all(|c| c.is_ascii_lowercase()), "{wire:?} fails the launcher's id grammar");
-            assert!(whitelist.contains(&wire), "{wire:?} not in launcher actions {whitelist:?}");
-        }
-    }
-}

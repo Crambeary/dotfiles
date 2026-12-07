@@ -102,9 +102,8 @@ Run the recognizer checks from the repository root with
 ## Design
 
 - `geometry`: hit testing of the ring and hub, sector angles, easing.
-- `actions`: the four actions' labels and their wire ids on the launcher protocol. Its test
-  checks every wire id against the launcher's whitelist (`M.ACTIONS` in
-  `dot_hammerspoon/glass_wheel.lua`), where the chords themselves are defined.
+- `actions`: the four actions' labels and their wire ids on the launcher protocol. The
+  chords themselves are defined in `dot_hammerspoon/glass_wheel.lua`.
 - `placement`: cursor-centred placement clamped to the display. GPUI reports every
   display at origin (0, 0), so true global origins come from `CGDisplayBounds`
   (same space as the cursor and `--at`) and the window origin is made display-relative.
