@@ -82,6 +82,19 @@ hs -c 'hs.settings.set("glassWheel.path", nil)'                          # disab
 The path lives in Hammerspoon's preferences, never in a committed file. Remote
 (Deskflow/Hyprland) F18 is unaffected: the tap only sees F18 while the cursor is on the Mac.
 
+## Trackpad trigger
+
+A light four-finger tap toggles the same wheel. The Hammerspoon event tap passes
+input through and rejects a hold, swipe, pinch, click, recent typing and ambiguous
+multi-trackpad releases. Its recognizer handles the observed macOS sequence in
+which fingers lift and the final gesture frame contains no touch records. The
+gesture depends on the events macOS supplies to Hammerspoon and has not been
+verified across applications, trackpads or macOS versions. The user confirmed a
+physical four-finger tap opened the wheel on this Mac; dismissal and swipe
+rejection have not been physically verified. It does not affect F18.
+Run the recognizer checks from the repository root with
+`luajit prototypes/gpui-glass-wheel/lua-tests/trackpad_wheel_test.lua`.
+
 ## Design
 
 - `geometry`: hit testing of the ring and hub, sector angles, easing.

@@ -234,3 +234,27 @@ thumbButtonTap = hs.eventtap.new(
   end
 )
 thumbButtonTap:start()
+
+-- A light four-finger trackpad tap toggles the same wheel as F18. Pass every
+-- event through so macOS retains its ordinary swipes, clicks and typing.
+local tapRecognizer = require("trackpad_wheel").new(wheel.press)
+local eventTypes = hs.eventtap.event.types
+trackpadWheelTap = hs.eventtap.new({
+  eventTypes.gesture, eventTypes.keyDown, eventTypes.leftMouseDown,
+  eventTypes.rightMouseDown, eventTypes.otherMouseDown, eventTypes.scrollWheel,
+}, function(event)
+  local kind = event:getType()
+  local now = hs.timer.absoluteTime() / 1e9
+  if kind == eventTypes.keyDown then
+    tapRecognizer.key(now)
+  elseif kind == eventTypes.gesture then
+    local specific = event:getType(true)
+    local otherGesture = specific == eventTypes.swipe or specific == eventTypes.magnify
+      or specific == eventTypes.rotate
+    tapRecognizer.touches(event:getTouches(), now, otherGesture)
+  else
+    tapRecognizer.click()
+  end
+  return false
+end)
+trackpadWheelTap:start()
