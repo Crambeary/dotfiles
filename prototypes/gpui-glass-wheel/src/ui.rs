@@ -41,7 +41,7 @@ pub struct Config {
     /// Auto-dismiss after this long (the Lua menu uses 15 s).
     pub timeout: Option<Duration>,
     pub backdrop: Backdrop,
-    /// Report the chosen action as `event=choose id=<wire>` for the launcher to deliver.
+    /// Report `event=result id=<wire|none>` as the final stdout line on normal quit.
     /// The binary never sends key events itself. Without this it is a dry-run preview.
     pub emit: bool,
 }
@@ -300,7 +300,6 @@ fn paint_wheel(bounds: Bounds<Pixels>, s: PaintState, window: &mut Window) {
             window.paint_path(path, white(0.95 * s.p));
         }
     }
-    // Hub.
     let hub_hot = s.hovered == Some(Target::Close);
     if let Some(path) = circle_path(c, HUB_RADIUS * scale, None) {
         window.paint_path(path, hsla(0.0, 0.0, if hub_hot { 0.25 } else { 0.0 }, if hub_hot { 0.55 } else { 0.38 } * s.p));
@@ -424,7 +423,6 @@ impl Render for WheelView {
                         cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                             match this.target_at(ev.position) {
                                 Some(t) => this.activate(t, window, cx),
-                                // Inside the window but outside the disc: click-away.
                                 None => this.dismiss("click-outside-disc", window, cx),
                             }
                         }),
@@ -437,7 +435,6 @@ impl Render for WheelView {
                     .children(labels)
                     .child(close)
                     .children((!self.emit).then(|| {
-                        // Dry-run marker in the hub: nothing is sent unless --emit is used.
                         div()
                             .absolute()
                             .left(px(WINDOW_SIZE / 2.0 - 30.0))

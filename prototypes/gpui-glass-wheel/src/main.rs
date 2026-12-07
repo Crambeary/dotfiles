@@ -17,7 +17,7 @@ USAGE: glass-wheel [OPTIONS]
   --backdrop KIND     glass (default) | blur | plain
   --at X,Y            show at this global point instead of the cursor
   --timeout SECS      auto-dismiss (default 15, 0 = never)
-  --emit              print `event=choose id=<id>` for the launcher to deliver (default: dry-run)
+  --emit              print a final `event=result id=<id|none>` for the launcher (default: dry-run)
   --selftest          drive the wheel with in-process events and print CHECK lines
   -h, --help
 ";

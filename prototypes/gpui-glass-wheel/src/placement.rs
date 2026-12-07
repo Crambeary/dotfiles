@@ -54,7 +54,6 @@ mod tests {
         // Two displays as GPUI reports them: both at the origin.
         let gpui = [(1u64, (1512.0, 982.0)), (2u64, (1920.0, 1080.0))];
         let naive: Vec<Rect> = gpui.iter().map(|&(_, (w, h))| Rect { x: 0.0, y: 0.0, w, h }).collect();
-        // Cursor on the secondary display, which sits to the right of the main one.
         let cursor = (1512.0 + 500.0, 400.0);
         // Naive: the cursor matches display 0 (first rect containing it is none; falls back to 0).
         assert_eq!(place(cursor, &naive, 300.0).unwrap().0, 0);
@@ -93,7 +92,6 @@ mod tests {
     }
 
     const MAIN: Rect = Rect { x: 0.0, y: 0.0, w: 1512.0, h: 982.0 };
-    // A display left of and above the main one, as with a secondary monitor.
     const LEFT: Rect = Rect { x: -1920.0, y: -200.0, w: 1920.0, h: 1080.0 };
 
     #[test]
@@ -115,7 +113,6 @@ mod tests {
         let (i, (x, y)) = place((-1000.0, 100.0), &[MAIN, LEFT], 300.0).unwrap();
         assert_eq!(i, 1);
         assert_eq!((x, y), (-1000.0 - 150.0 + 1920.0, 100.0 - 150.0 + 200.0));
-        // Clamped at that display's left edge.
         let (_, (x, _)) = place((-1915.0, 100.0), &[MAIN, LEFT], 300.0).unwrap();
         assert_eq!(x, 0.0);
     }

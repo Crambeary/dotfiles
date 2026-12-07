@@ -71,7 +71,6 @@ M.ACTIONS = { -- wire id -> chord (names are hs.eventtap key names)
   textsniper = { mods = { "cmd", "shift" }, key = "2" },
 }
 
--- Modifiers down in order, key down/up, modifiers up in reverse.
 function M.chordSteps(mods, key)
   local steps = {}
   for _, m in ipairs(mods) do steps[#steps + 1] = { m, true } end
@@ -177,7 +176,6 @@ function M.new(deps)
     terminate(inst)
   end
 
-  -- Post the chosen chord, re-verifying the target before every event.
   local function dispatch(inst)
     local act = M.ACTIONS[inst.choice]
     local steps = M.chordSteps(act.mods, act.key)
@@ -310,7 +308,6 @@ function M.new(deps)
     end)
   end
 
-  -- One F18 press (not key-repeat).
   function self.press()
     if sending then return end -- a chord is in flight; never overlap
     if #held > 0 then -- a key-up failed earlier: stay blocked until it is released

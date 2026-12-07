@@ -39,9 +39,10 @@ silently renders no text.
 - Default is **dry-run**: clicking an action closes the wheel and prints
   `event=action ... mode=dry-run (no events sent)`; no keyboard events are posted.
 - `--emit` (used by the Hammerspoon launcher when `glassWheel.send` is on): clicking an action
-  prints exactly one `event=choose id=<spokenly|quicksend|cancel|textsniper>` line, flashes,
-  and exits 0. **The binary never sends keys**; the launcher validates the line and delivers
-  the chord. `--live` stays rejected. See "Shortcut delivery".
+  logs `event=choose id=<id>`, flashes, then prints a final `event=result id=<id>` before
+  exiting 0. A normal dismissal without a choice reports `id=none`. **The binary never
+  sends keys**. The launcher uses the final result to deliver the chord. `--live` stays
+  rejected. See "Shortcut delivery".
 - `--at X,Y` shows it at a global point (otherwise at the cursor); the window is
   clamped to the display under that point.
 - `--selftest` drives the window with in-process events and prints `CHECK` lines.
@@ -142,10 +143,13 @@ Opt-in and separate from the wheel itself: `hs -c 'hs.settings.set("glassWheel.s
   (`task=nil`) after the exit callback, in either order, and chunks can split a line. The
   launcher keeps three ordered strings (stream before exit `S`, stream after exit `P`, exit
   stdout `X`, each capped at 4096 bytes) and accepts `S..P..X` or `S..X..P` only if it ends in a
-  newline, contains exactly one `event=result`, that is the final line, and its id is `none` or
-  a whitelisted action. Two results or two joins with different ids are rejected; nothing valid
-  within 1 s of a clean exit sends nothing and tells the user. Limit: the reverse join can
-  accept when stray lines follow the result across sources (the last-line contract is trusted).
+  newline, contains exactly one literal occurrence of `event=result` anywhere in the
+  joined output, and ends with a well-formed result line with id `none` or a whitelisted
+  action. More than one occurrence in `S..P..X` rejects the output even if the reverse
+  join is valid. If both joins are valid, their ids must agree. If no valid result arrives
+  within 1 s of a clean exit, the launcher alerts the user and sends nothing. The reverse
+  join can accept when stray lines follow the result across sources (the last-line contract
+  is trusted).
 - Reload/quit mid-chord: `hs.shutdownCallback` calls `wheel.shutdown()`, which stops all timers'
   effects and synchronously releases every held key (reverse order), retrying up to 5 times with
   no timers, and notifies on persistent failure. A key leaves the held list only after its
@@ -155,8 +159,8 @@ Opt-in and separate from the wheel itself: `hs -c 'hs.settings.set("glassWheel.s
 - The chord is posted by Hammerspoon after the wheel has exited 0, **re-verifying the target
   before every key event**. If focus moved, the chord stops, every key still held is
   released, and an alert says so. Nothing is posted if the target changed before step 1.
-- The choice must be exactly one complete, whitelisted `event=choose` line; duplicates,
-  malformed/oversize output, a close/F18-cancel, a fallback, or a non-zero exit send nothing.
+- A valid final result with a whitelisted action id is required to send a chord.
+  `id=none`, an F18 cancellation, fallback, and a non-zero exit send nothing.
 - Sending needs Accessibility permission and a known front app; otherwise the wheel is a
   PREVIEW and an alert says why. F18 presses are ignored while a choice settles/dispatches.
 - Posting is global (`hs.eventtap.event:post()`), not `post(app)`: a process-targeted event

@@ -76,10 +76,8 @@ mod tests {
         assert_eq!(hit_test(80.0, -80.0), Some(Target::Action(ActionId::QuickSend)));
         assert_eq!(hit_test(-80.0, 80.0), Some(Target::Action(ActionId::Cancel)));
         assert_eq!(hit_test(80.0, 80.0), Some(Target::Action(ActionId::TextSniper)));
-        // Just outside the hub is a sector; just outside the disc is nothing.
         assert!(matches!(hit_test(HUB_RADIUS + 1.0, 0.1), Some(Target::Action(_))));
         assert_eq!(hit_test(OUTER_RADIUS + 1.0, 0.0), None);
-        // A square-corner point inside the window but outside the circle misses.
         assert_eq!(hit_test(110.0, 110.0), None);
     }
 

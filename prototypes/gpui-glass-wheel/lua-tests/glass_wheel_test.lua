@@ -80,7 +80,6 @@ local function harness(opts)
 end
 local READY = "event=backdrop x\nevent=ready\n"
 
--- ---- setup paths -----------------------------------------------------------
 local n
 local h = harness({ path = false }); h.wheel.press()
 check("missing setting shows Lua menu", h.menus == 1 and #h.tasks == 0)
@@ -91,7 +90,6 @@ check("start failure shows Lua menu", h.menus == 1 and not h.wheel.active())
 h = harness({ menuOpen = true }); h.wheel.press()
 check("open Lua menu is closed first", h.closes == 1 and #h.tasks == 0 and h.menu == false)
 
--- ---- happy path and normal close -------------------------------------------
 h = harness(); h.wheel.press(); local t = h.tasks[1]
 check("launch passes timeout arg", t.args[1] == "--timeout")
 t.stream(READY); h.advance(10)
@@ -105,7 +103,6 @@ h = harness(); h.wheel.press(); t = h.tasks[1]
 t.stream("event=re"); t.stream("ady\n"); h.advance(10)
 check("split ready marker detected", h.menus == 0)
 
--- ---- exit decisions (contract: 0 closed, 70 startup failure, other = ambiguous) --
 local SF = G.STARTUP_FAILURE
 h = harness(); h.wheel.press(); t = h.tasks[1]
 t.exit(0); t.stream(READY)   -- final chunk long after the exit callback: still nothing
@@ -134,7 +131,6 @@ check("signal exit: no menu", h.menus == 0)
 h = harness(); h.wheel.press(); t = h.tasks[1]
 check("launch uses only start/terminate/isRunning (fake would raise otherwise)", h.wheel.active())
 
--- ---- fallback waits for verified exit; unresponsive child, no force kill ----
 h = harness(); h.wheel.press(); t = h.tasks[1]; h.advance(G.READY_TIMEOUT + 0.1)
 check("ready timeout: SIGTERM only, no menu yet, slot held", t.terminated == 1 and h.menus == 0 and h.wheel.active())
 t.stream(READY)
@@ -158,7 +154,6 @@ check("deliberate close finally exits: no fallback", h.menus == 0 and not h.whee
 h.wheel.press()
 check("then a new wheel may launch", #h.tasks == 2)
 
--- ---- second press, closing, stale interleavings ----------------------------
 h = harness(); h.wheel.press(); t = h.tasks[1]; t.stream(READY); h.wheel.press()
 h.wheel.press()
 check("press while closing launches nothing", #h.tasks == 1 and h.menus == 0)
@@ -175,12 +170,10 @@ old.exit(15); old.stream("event=ready\n")   -- stale delivery after the new whee
 h.advance(10)
 check("stale callbacks/timers do not touch the new wheel", h.menus == 0 and new.terminated == 0 and h.wheel.active())
 
--- ---- fallback menu then press ----------------------------------------------
 h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(SF); h.advance(0.5)
 h.wheel.press()
 check("press with fallback menu open closes it, no new wheel", h.closes == 1 and #h.tasks == 1)
 
--- ---- key swallowing / autorepeat -------------------------------------------
 local hd, sw, press = G.f18Decision(true, true, false, false)
 check("F18 down: swallowed, opens", hd and sw and press)
 hd, sw, press = G.f18Decision(true, true, true, true)
@@ -192,7 +185,6 @@ check("stray F18 up passes through", not hd and not sw and not press)
 hd, sw, press = G.f18Decision(false, true, false, false)
 check("other keys untouched", not hd and not press)
 
--- ---- shortcut delivery -----------------------------------------------------
 local function seq(h2) return table.concat(h2.posts, " ") end
 local CHORDS = {
   spokenly = "cmd+ alt+ shift+ d+ d- shift- alt- cmd-",
