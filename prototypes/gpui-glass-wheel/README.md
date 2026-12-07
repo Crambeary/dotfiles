@@ -71,8 +71,11 @@ its own launch so stale callbacks cannot touch a newer wheel:
 - A second press closes the wheel; presses while it is closing are ignored. Key-repeat is
   ignored. F18 down/up stay swallowed. Exit after ready is a normal close.
 
-Dry-run only: the hub shows PREVIEW and actions print `mode=dry-run`. Tests with fake tasks
-and a manual clock: `luajit prototypes/gpui-glass-wheel/lua-tests/glass_wheel_test.lua`.
+Dry-run only: the hub shows PREVIEW and actions print `mode=dry-run`. Tests drive the real
+launcher through `press()`/`shutdown()` with fake tasks and a manual clock, feeding the binary's
+output (including the final `event=result` line) and checking menus, notifications, SIGTERMs and
+posted key events: `luajit prototypes/gpui-glass-wheel/lua-tests/glass_wheel_test.lua`. They do
+not exercise the real `hs.task`, `hs.eventtap` or the GUI.
 
 ```sh
 cargo build   # binary: <CARGO_TARGET_DIR>/debug/glass-wheel
@@ -99,8 +102,9 @@ Run the recognizer checks from the repository root with
 ## Design
 
 - `geometry`: hit testing of the ring and hub, sector angles, easing.
-- `actions`: action table and chord planning (modifiers down, key down/up with
-  cumulative flags, modifiers up in reverse).
+- `actions`: the four actions' labels and their wire ids on the launcher protocol. Its test
+  checks every wire id against the launcher's whitelist (`M.ACTIONS` in
+  `dot_hammerspoon/glass_wheel.lua`), where the chords themselves are defined.
 - `placement`: cursor-centred placement clamped to the display. GPUI reports every
   display at origin (0, 0), so true global origins come from `CGDisplayBounds`
   (same space as the cursor and `--at`) and the window origin is made display-relative.
@@ -121,8 +125,8 @@ Run the recognizer checks from the repository root with
 - Without `--emit` an action is only reported and flashed (`event=action ... mode=dry-run`,
   hub labelled PREVIEW); with `--emit` it prints the `choose` line and the PREVIEW label is
   hidden. The panel is non-activating, so the original app stays frontmost.
-- `actions::chord_steps` plans the chords (pure, tested); `ActionId::wire`/`from_wire` are the
-  strict protocol ids. Nothing in this crate posts key events.
+- `ActionId::wire` gives the protocol ids. Nothing in this crate plans or posts key events;
+  the launcher does.
 
 ## Shortcut delivery
 

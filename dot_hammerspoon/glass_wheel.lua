@@ -352,7 +352,6 @@ function M.new(deps)
     pcall(deps.notify, "Wheel: could not release " .. table.concat(held, ",") .. " on reload")
   end
 
-  function self.active() return cur ~= nil or sending end
   return self
 end
 
