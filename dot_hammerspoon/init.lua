@@ -239,12 +239,13 @@ thumbButtonTap:start()
 -- event through so macOS retains its ordinary swipes, clicks and typing.
 local tapRecognizer = require("trackpad_wheel").new(wheel.press)
 local eventTypes = hs.eventtap.event.types
+local NANOSECONDS_PER_SECOND = 1e9
 trackpadWheelTap = hs.eventtap.new({
   eventTypes.gesture, eventTypes.keyDown, eventTypes.leftMouseDown,
   eventTypes.rightMouseDown, eventTypes.otherMouseDown, eventTypes.scrollWheel,
 }, function(event)
   local kind = event:getType()
-  local now = hs.timer.absoluteTime() / 1e9
+  local now = hs.timer.absoluteTime() / NANOSECONDS_PER_SECOND
   if kind == eventTypes.keyDown then
     tapRecognizer.key(now)
   elseif kind == eventTypes.gesture then
