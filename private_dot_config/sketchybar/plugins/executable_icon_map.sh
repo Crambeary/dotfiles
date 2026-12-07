@@ -3,6 +3,9 @@
 ### START-OF-ICON-MAP
 function __icon_map() {
     case "$1" in
+   "Thincast Remote Desktop Client")
+        icon_result=$'\356\277\276' # U+EFFE, Thincast logo in Marc SketchyBar App Icons
+        ;;
    "T3 Code" | "T3 Code (Alpha)" | "T3 Code (Beta)" | "T3 Code (Nightly)")
         icon_result=":t3_code:"
         ;;
