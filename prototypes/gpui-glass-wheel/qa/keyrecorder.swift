@@ -8,7 +8,8 @@
 import AppKit
 
 let args = CommandLine.arguments
-guard args.count >= 3 else { FileHandle.standardError.write(Data("usage: keyrecorder NAME LOG\n".utf8)); exit(2) }
+let invalidArgumentsExitCode: Int32 = 2
+guard args.count >= 3 else { FileHandle.standardError.write(Data("usage: keyrecorder NAME LOG\n".utf8)); exit(invalidArgumentsExitCode) }
 let name = args[1]
 let logPath = args[2]
 var pokePid: pid_t? = nil
@@ -34,11 +35,13 @@ func flags(_ f: NSEvent.ModifierFlags) -> String {
 
 let app = NSApplication.shared
 app.setActivationPolicy(.regular)
-let win = NSWindow(contentRect: NSRect(x: 80, y: 500, width: 360, height: 160),
+let recorderWindowRect = NSRect(x: 80, y: 500, width: 360, height: 160)
+let statusLabelFrame = NSRect(x: 20, y: 60, width: 320, height: 24)
+let win = NSWindow(contentRect: recorderWindowRect,
                    styleMask: [.titled], backing: .buffered, defer: false)
 win.title = "keyrecorder \(name)"
 let label = NSTextField(labelWithString: "keyrecorder \(name) pid \(getpid())")
-label.frame = NSRect(x: 20, y: 60, width: 320, height: 24)
+label.frame = statusLabelFrame
 win.contentView?.addSubview(label)
 
 var poked = false

@@ -10,6 +10,8 @@
 -- calling anything else (kill9, pid, ...) raises.
 package.path = "dot_hammerspoon/?.lua;../../dot_hammerspoon/?.lua;" .. package.path
 local G = require("glass_wheel")
+local CLOCK_STEP_SECONDS = 0.25
+local STARTUP_FAILURE_EXIT = 70
 
 local fails, total = 0, 0
 local function check(name, cond)
@@ -36,7 +38,6 @@ local function harness(opts)
       end })
       rawset(api, "start", function() t.running = h.startOk; return h.startOk and api or nil end)
       rawset(api, "terminate", function() t.terminated = t.terminated + 1; return api end)
-      -- the OS / hs.task side, played by the tests
       function t.stream(out) onOutput(t.running and api or nil, out, "") end -- nil task = final chunk
       function t.exit(code, out) t.running = false; onExit(code, out or "", "") end
       h.tasks[#h.tasks + 1] = t
@@ -52,7 +53,6 @@ local function harness(opts)
     closeMenu = function() h.menu = false; h.closes = h.closes + 1 end,
     showMenu = function()
       h.menu = true; h.menus = h.menus + 1
-      -- record whether any task was still alive when the fallback appeared
       for _, t in ipairs(h.tasks) do if t.running then h.menuOverLive = true end end
     end,
     log = function(m) h.logs[#h.logs + 1] = m end,
@@ -71,7 +71,7 @@ local function harness(opts)
   function h.advance(sec) -- step the clock so timers re-armed by callbacks also fire
     local target = h.now + sec
     while h.now < target do
-      h.now = math.min(h.now + 0.25, target)
+      h.now = math.min(h.now + CLOCK_STEP_SECONDS, target)
       table.sort(h.timers, function(a, b) return a.at < b.at end)
       for _, tm in ipairs(h.timers) do
         if not tm.dead and not tm.fired and tm.at <= h.now then tm.fired = true; tm.fn() end
@@ -81,14 +81,12 @@ local function harness(opts)
   return h
 end
 
--- What the binary prints.
 local READY = "event=backdrop x\nevent=ready\n"
 local function CHOOSE(id) return "event=choose id=" .. id .. "\n" end -- debug line, ignored by the launcher
 local function RESULT(id) return "event=result id=" .. id .. "\n" end -- final line with --emit
 local DRY_RUN = 'event=action id=Cancel chord="Escape" mode=dry-run (no events sent)\n'
 local SIGTERM_EXIT = 15
 
--- Observations.
 local function hasArg(t, a) for _, v in ipairs(t.args) do if v == a then return true end end return false end
 local function seq(h) return table.concat(h.posts, " ") end
 local function count(list, k) local c = 0 for _, p in ipairs(list) do if p == k then c = c + 1 end end return c end
@@ -101,7 +99,7 @@ local function balanced(h) -- every key successfully pressed down was released a
   for _, v in pairs(net) do if v ~= 0 then return false end end
   return true
 end
-local function opensNewWheel(h) -- the launcher is idle: F18 launches a fresh wheel
+local function opensNewWheel(h)
   local n = #h.tasks; h.wheel.press(); return #h.tasks == n + 1
 end
 local function lastNote(h) return h.notes[#h.notes] or "" end
@@ -125,8 +123,6 @@ local function emitting(opts)
 end
 local function pick(t, id) t.stream(READY .. CHOOSE(id)); t.exit(0, RESULT(id)) end
 
----------------------------------------------------------------------------------------------
--- Launch and fallback
 local h, t, n
 h = harness({ path = false }); h.wheel.press()
 check("missing setting shows Lua menu", h.menus == 1 and #h.tasks == 0)
@@ -149,7 +145,7 @@ h = harness(); h.wheel.press(); t = h.tasks[1]
 t.stream("event=re"); t.stream("ady\n"); h.advance(10)
 check("split ready marker detected", h.menus == 0 and t.terminated == 0)
 
-local SF = G.STARTUP_FAILURE
+local SF = STARTUP_FAILURE_EXIT
 h = harness(); h.wheel.press(); t = h.tasks[1]
 t.exit(0); t.stream(READY)   -- final chunk long after the exit callback: still nothing
 h.advance(5)
@@ -215,8 +211,6 @@ h = harness(); h.wheel.press(); t = h.tasks[1]; t.exit(SF); h.advance(0.5)
 h.wheel.press()
 check("press with fallback menu open closes it, no new wheel", h.closes == 1 and #h.tasks == 1)
 
----------------------------------------------------------------------------------------------
--- F18 event tap decision
 local hd, sw, press = G.f18Decision(true, true, false, false)
 check("F18 down: swallowed, opens", hd and sw and press)
 hd, sw, press = G.f18Decision(true, true, true, true)
@@ -228,8 +222,6 @@ check("stray F18 up passes through", not hd and not sw and not press)
 hd, sw, press = G.f18Decision(false, true, false, false)
 check("other keys untouched", not hd and not press)
 
----------------------------------------------------------------------------------------------
--- Shortcut delivery
 for id, want in pairs(CHORDS) do
   h, t = emitting()
   check(id .. ": launched with --emit and timeout", hasArg(t, "--timeout") and hasArg(t, "--emit"))
@@ -243,12 +235,10 @@ end
 h = harness(); h.wheel.press(); t = h.tasks[1]
 t.stream(READY .. DRY_RUN); t.exit(0, RESULT("cancel")); h.advance(2)
 check("send disabled: no --emit, nothing sent, silent", not hasArg(t, "--emit") and #h.posts == 0 and #h.notes == 0)
--- permission missing: preview with a reason
 h = harness({ sendWhy = "Accessibility permission missing" }); h.wheel.press(); t = h.tasks[1]
 t.stream(READY .. DRY_RUN); t.exit(0, RESULT("cancel")); h.advance(2)
 check("no permission: preview only, reason shown, nothing sent",
   not hasArg(t, "--emit") and #h.posts == 0 and #h.notes == 1 and h.notes[1]:find("Accessibility", 1, true))
--- no target app
 h = harness({ send = true }); h.front = nil; h.wheel.press(); t = h.tasks[1]
 t.stream(READY .. DRY_RUN); t.exit(0, RESULT("cancel")); h.advance(2)
 check("no front app at open: preview only, nothing sent", not hasArg(t, "--emit") and #h.posts == 0 and #h.notes == 1)
@@ -265,7 +255,7 @@ for _, b in ipairs(bads) do
   local h2 = finalOutput(b)
   check("malformed " .. b:gsub("\n", "\\n") .. ": nothing sent, user told", #h2.posts == 0 and #h2.notes == 1)
 end
-h = finalOutput("event=result id=cancel") -- no newline: incomplete
+h = finalOutput("event=result id=cancel")
 check("unterminated result line is not honoured", #h.posts == 0)
 h, t = emitting(); t.stream(READY .. "event=result id=can"); t.stream("cel\n"); t.exit(0); h.advance(2)
 check("result line split across stream chunks is reassembled", seq(h) == CHORDS.cancel)
@@ -278,7 +268,6 @@ check("nonzero exit with a result: nothing sent", #h.posts == 0)
 h = finalOutput(RESULT("cancel"), SF)
 check("startup failure with a result: nothing sent, fallback only", #h.posts == 0 and h.menus == 1)
 
--- close / dismissal / cancellation sends nothing
 h, t = emitting(); t.stream(READY); t.exit(0, RESULT("none")); h.advance(2)
 check("dismissal (result none): nothing sent, silent, next F18 opens a new wheel",
   #h.posts == 0 and #h.notes == 0 and opensNewWheel(h))
@@ -334,7 +323,6 @@ h.advance(2)
 check("chord completed", seq(h) == CHORDS.spokenly)
 check("F18 after the chord opens a new wheel", opensNewWheel(h))
 
--- target validation
 h, t = emitting(); t.stream(READY .. CHOOSE("cancel")); h.front = { pid = 2, bundle = "app.other" }
 t.exit(0, RESULT("cancel")); h.advance(2)
 check("focus changed before dispatch: nothing sent, user told", #h.posts == 0 and #h.notes == 1)

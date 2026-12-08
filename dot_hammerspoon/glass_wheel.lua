@@ -126,11 +126,7 @@ function M.new(deps)
     if release() then return end
     relTries = relTries + 1
     deps.log("glass-wheel: key-up failed for " .. table.concat(held, ",") .. "; retry " .. relTries)
-    if relTries <= M.RELEASE_RETRIES then
-      if not pcall(deps.after, M.GAP, releaseWithRetry) then
-        deps.notify("Wheel blocked: " .. table.concat(held, ",") .. " still held; press F18 to retry")
-      end
-    else
+    if relTries > M.RELEASE_RETRIES or not pcall(deps.after, M.GAP, releaseWithRetry) then
       deps.notify("Wheel blocked: " .. table.concat(held, ",") .. " still held; press F18 to retry")
     end
   end

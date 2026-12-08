@@ -97,12 +97,13 @@ mod tests {
 
     #[test]
     fn sector_angles_cover_distinct_quadrants_with_gap() {
+        const ANGLE_TOLERANCE_DEGREES: f32 = 1e-4;
         let mut spans: Vec<_> = ActionId::ALL.iter().map(|&id| sector_angles(id, 3.0)).collect();
         spans.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
         for pair in spans.windows(2) {
-            assert!((pair[1].0 - pair[0].1 - 6.0).abs() < 1e-4, "{pair:?}");
+            assert!((pair[1].0 - pair[0].1 - 6.0).abs() < ANGLE_TOLERANCE_DEGREES, "{pair:?}");
         }
-        assert!((spans[0].0 + 360.0 - spans[3].1 - 6.0).abs() < 1e-4);
+        assert!((spans[0].0 + 360.0 - spans[3].1 - 6.0).abs() < ANGLE_TOLERANCE_DEGREES);
     }
 
     #[test]
