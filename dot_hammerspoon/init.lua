@@ -11,8 +11,13 @@ require("hs.ipc") -- lets the `hs` CLI inspect and reload this config
 hs.autoLaunch(true)
 hs.accessibilityState(true)
 
+-- Load lazily-initialised extensions now. Their first use inside the F18 tap callback is
+-- slow enough for macOS to give up on the tap and deliver that F18 to the front app.
+require("hs.task"); require("hs.alert"); require("hs.application"); require("hs.settings"); require("hs.axuielement")
+
 local KEY_F18 = 79 -- kVK_F18
 local GAP = 0.02
+local ALERT_DURATION_SECONDS = 2
 
 local function typeChord(modifiers, key)
   local steps = {}
@@ -164,24 +169,94 @@ local function showMenu()
   menu:show(0.14)
 end
 
+-- Optional native wheel (prototypes/gpui-glass-wheel).
+-- Opt in per machine with a local, uncommitted setting; nothing here names a path:
+--   hs -c 'hs.settings.set("glassWheel.path", "/path/to/glass-wheel")'
+-- Opt out:  hs -c 'hs.settings.set("glassWheel.path", nil)'
+-- Shortcuts are a second, separate opt-in. Without it the wheel is a labelled PREVIEW
+-- that sends nothing:
+--   hs -c 'hs.settings.set("glassWheel.send", true)'    -- send for real
+--   hs -c 'hs.settings.set("glassWheel.send", nil)'     -- back to preview
+-- Sending needs Accessibility permission and a known front app; otherwise it stays a
+-- preview and says why. The chord goes to the app that was frontmost when F18 opened,
+-- re-verified before every key event (see glass_wheel.lua).
+-- With no setting, a missing binary, a failed launch, or a wheel that does not report
+-- ready in time, F18 shows the Lua menu above. See glass_wheel.lua for the rules.
+local glassWheel = require("glass_wheel")
+local wheel = glassWheel.new({
+  settingsPath = function() return hs.settings.get("glassWheel.path") end,
+  fileOk = function(path) return hs.fs.attributes(path, "mode") == "file" end,
+  newTask = function(path, args, onExit, onOutput) return hs.task.new(path, onExit, onOutput, args) end,
+  after = hs.timer.doAfter,
+  menuOpen = function() return menu ~= nil end,
+  closeMenu = closeMenu,
+  showMenu = showMenu,
+  log = print,
+  sendStatus = function()
+    if hs.settings.get("glassWheel.send") ~= true then return false end
+    if not hs.accessibilityState() then return false, "Accessibility permission missing" end
+    return true
+  end,
+  frontmost = function()
+    local app = hs.application.frontmostApplication()
+    if not app then return nil end
+    local t = { pid = app:pid(), bundle = app:bundleID() }
+    local okw, win = pcall(function() return app:focusedWindow() end)
+    if okw and win then t.win = win:id() end
+    -- Focused UI element (e.g. which text field). Compared by identity; nil if unavailable.
+    local oke, el = pcall(function() return hs.axuielement.applicationElement(app):attributeValue("AXFocusedUIElement") end)
+    if oke and el then t.focus = el end
+    return t
+  end,
+  post = function(key, isDown) hs.eventtap.event.newKeyEvent(key, isDown):post() end,
+  notify = function(msg) hs.alert.show(msg, ALERT_DURATION_SECONDS) end,
+})
+
+-- Reload/quit while a chord is mid-flight: release held keys synchronously.
+local prevShutdown = hs.shutdownCallback
+hs.shutdownCallback = function()
+  pcall(wheel.shutdown)
+  if prevShutdown then prevShutdown() end
+end
+
 local swallowing = false
 
 thumbButtonTap = hs.eventtap.new(
   { hs.eventtap.event.types.keyDown, hs.eventtap.event.types.keyUp },
   function(event)
-    if event:getKeyCode() ~= KEY_F18 then return false end
-    if event:getType() == hs.eventtap.event.types.keyDown then
-      if event:getProperty(hs.eventtap.event.properties.keyboardEventAutorepeat) == 0 then
-        showMenu()
-      end
-      swallowing = true
-      return true
-    end
-    if swallowing then
-      swallowing = false
-      return true
-    end
-    return false
+    local handled, nowSwallowing, press = glassWheel.f18Decision(
+      event:getKeyCode() == KEY_F18,
+      event:getType() == hs.eventtap.event.types.keyDown,
+      event:getProperty(hs.eventtap.event.properties.keyboardEventAutorepeat) ~= 0,
+      swallowing)
+    swallowing = nowSwallowing
+    if press then wheel.press() end
+    return handled
   end
 )
 thumbButtonTap:start()
+
+-- A light four-finger trackpad tap toggles the same wheel as F18. Pass every
+-- event through so macOS retains its ordinary swipes, clicks and typing.
+local tapRecognizer = require("trackpad_wheel").new(wheel.press)
+local eventTypes = hs.eventtap.event.types
+local NANOSECONDS_PER_SECOND = 1e9
+trackpadWheelTap = hs.eventtap.new({
+  eventTypes.gesture, eventTypes.keyDown, eventTypes.leftMouseDown,
+  eventTypes.rightMouseDown, eventTypes.otherMouseDown, eventTypes.scrollWheel,
+}, function(event)
+  local kind = event:getType()
+  local now = hs.timer.absoluteTime() / NANOSECONDS_PER_SECOND
+  if kind == eventTypes.keyDown then
+    tapRecognizer.key(now)
+  elseif kind == eventTypes.gesture then
+    local specific = event:getType(true)
+    local otherGesture = specific == eventTypes.swipe or specific == eventTypes.magnify
+      or specific == eventTypes.rotate
+    tapRecognizer.touches(event:getTouches(), now, otherGesture)
+  else
+    tapRecognizer.click()
+  end
+  return false
+end)
+trackpadWheelTap:start()
