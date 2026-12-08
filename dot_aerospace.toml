@@ -6,7 +6,7 @@
 config-version = 2
 
 # Workspaces that exist even when empty (v1 inferred these from the bindings).
-persistent-workspaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10']
+persistent-workspaces = ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13', '14', '15', '16', '17', '18', '19', '20']
 
 # Feel free to omit keys that you don't use in your config.
 # If the key is absent in your config the default value is taken from this config
@@ -115,16 +115,26 @@ outer.right =      10
 outer.top =        [{ monitor.'built-in' = 8 }, 47]
 
 [workspace-to-monitor-force-assignment]
-1 = ['main', 'DELL U2724D \(1\)', 'ROG PG278QR', 'built-in']
-2 = ['main', 'DELL U2724D \(1\)', 'ROG PG278QR', 'built-in']
-3 = ['main', 'DELL U2724D \(1\)', 'ROG PG278QR', 'built-in']
-4 = ['main', 'DELL U2724D \(1\)', 'ROG PG278QR', 'built-in']
-5 = ['main', 'DELL U2724D \(1\)', 'ROG PG278QR', 'Cintiq', 'built-in', ]
-6 = ['Cintiq', 'built-in', '3', '2', 'ROG PG278QR']
-7 = ['Cintiq', 'built-in', '3', '2', 'ROG PG278QR']
-8 = ['built-in', 'Cintiq', '3', '2', 'ROG PG278QR']
-9 = ['Yam Display', 'built-in', 'Cintiq', 'secondary', 'ROG PG278QR']
-10 = ['Yam Display', 'built-in', 'Cintiq', 'secondary', 'ROG PG278QR']
+1 = ['DELL U2724D', 'main', 'built-in']
+2 = ['DELL U2724D', 'main', 'built-in']
+3 = ['DELL U2724D', 'main', 'built-in']
+4 = ['DELL U2724D', 'main', 'built-in']
+5 = ['DELL U2724D', 'main', 'built-in']
+6 = ['DELL U2724D', 'main', 'built-in']
+7 = ['DELL U2724D', 'main', 'built-in']
+8 = ['DELL U2724D', 'main', 'built-in']
+9 = ['DELL U2724D', 'main', 'built-in']
+10 = ['DELL U2724D', 'main', 'built-in']
+11 = ['Cintiq', 'built-in', 'secondary', 'main']
+12 = ['Cintiq', 'built-in', 'secondary', 'main']
+13 = ['Cintiq', 'built-in', 'secondary', 'main']
+14 = ['Cintiq', 'built-in', 'secondary', 'main']
+15 = ['Cintiq', 'built-in', 'secondary', 'main']
+16 = ['Cintiq', 'built-in', 'secondary', 'main']
+17 = ['Cintiq', 'built-in', 'secondary', 'main']
+18 = ['Cintiq', 'built-in', 'secondary', 'main']
+19 = ['Cintiq', 'built-in', 'secondary', 'main']
+20 = ['Cintiq', 'built-in', 'secondary', 'main']
 
 # See https://nikitabobko.github.io/AeroSpace/guide#exec-env-vars
 [exec]
@@ -224,6 +234,18 @@ ctrl-8 = 'workspace 8'
 ctrl-9 = 'workspace 9'
 ctrl-0 = 'workspace 10'
 
+# Second-monitor workspaces use the same number keys with Alt added.
+ctrl-alt-1 = 'workspace 11'
+ctrl-alt-2 = 'workspace 12'
+ctrl-alt-3 = 'workspace 13'
+ctrl-alt-4 = 'workspace 14'
+ctrl-alt-5 = 'workspace 15'
+ctrl-alt-6 = 'workspace 16'
+ctrl-alt-7 = 'workspace 17'
+ctrl-alt-8 = 'workspace 18'
+ctrl-alt-9 = 'workspace 19'
+ctrl-alt-0 = 'workspace 20'
+
 # See: https://nikitabobko.github.io/AeroSpace/commands#move-node-to-workspace
 ctrl-shift-1 = 'move-node-to-workspace 1'
 ctrl-shift-2 = 'move-node-to-workspace 2'
@@ -235,6 +257,17 @@ ctrl-shift-7 = 'move-node-to-workspace 7'
 ctrl-shift-8 = 'move-node-to-workspace 8'
 ctrl-shift-9 = 'move-node-to-workspace 9'
 ctrl-shift-0 = 'move-node-to-workspace 10'
+
+ctrl-alt-shift-1 = 'move-node-to-workspace 11'
+ctrl-alt-shift-2 = 'move-node-to-workspace 12'
+ctrl-alt-shift-3 = 'move-node-to-workspace 13'
+ctrl-alt-shift-4 = 'move-node-to-workspace 14'
+ctrl-alt-shift-5 = 'move-node-to-workspace 15'
+ctrl-alt-shift-6 = 'move-node-to-workspace 16'
+ctrl-alt-shift-7 = 'move-node-to-workspace 17'
+ctrl-alt-shift-8 = 'move-node-to-workspace 18'
+ctrl-alt-shift-9 = 'move-node-to-workspace 19'
+ctrl-alt-shift-0 = 'move-node-to-workspace 20'
 
 # See: https://nikitabobko.github.io/AeroSpace/commands#workspace-back-and-forth
 # alt-tab = 'workspace-back-and-forth'

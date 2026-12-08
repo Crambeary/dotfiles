@@ -11,7 +11,8 @@ echo AEROSPACE_PREV_WORKSPACE: $AEROSPACE_PREV_WORKSPACE, \
 
 source "$CONFIG_DIR/colors.sh"
 
-AEROSPACE_FOCUSED_MONITOR=$(aerospace list-monitors --focused | awk '{print $1}')
+# SketchyBar display IDs follow NSScreen order, not AeroSpace's monitor-id.
+AEROSPACE_FOCUSED_MONITOR=$(aerospace list-monitors --focused --format '%{monitor-appkit-nsscreen-screens-id}')
 AEROSAPCE_WORKSPACE_FOCUSED_MONITOR=$(aerospace list-workspaces --monitor focused --empty no)
 AEROSPACE_EMPTY_WORKESPACE=$(aerospace list-workspaces --monitor focused --empty)
 

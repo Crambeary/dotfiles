@@ -8,7 +8,8 @@
 sketchybar --add event aerospace_workspace_change
 #echo $(aerospace list-workspaces --monitor 1 --visible no --empty no) >> ~/aaaa
 
-for m in $(aerospace list-monitors | awk '{print $1}'); do
+# AeroSpace's monitor-id is left-to-right; SketchyBar uses NSScreen order.
+while read -r m display; do
   for i in $(aerospace list-workspaces --monitor $m); do
     sid=$i
     space=(
@@ -17,7 +18,7 @@ for m in $(aerospace list-monitors | awk '{print $1}'); do
       icon.highlight_color=$RED
       icon.padding_left=10
       icon.padding_right=10
-      display=$m
+      display=$display
       padding_left=2
       padding_right=2
       label.padding_right=20
@@ -53,7 +54,7 @@ for m in $(aerospace list-monitors | awk '{print $1}'); do
     sketchybar --set space.$i display=0
   done
   
-done
+done < <(aerospace list-monitors --format '%{monitor-id} %{monitor-appkit-nsscreen-screens-id}')
 
 
 space_creator=(
