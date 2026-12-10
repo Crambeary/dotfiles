@@ -24,6 +24,7 @@ font = TTFont(source, recalcTimestamp=False)
 logos = [
     ("orca", 0xEFFF, 318.60232, 6.6666669, 70.666669),
     ("thincast", 0xEFFE, 256, 0, 0),
+    ("woday", 0xEFFD, 768, 0, 0),
 ]
 for name, codepoint, size, x, y in logos:
     glyph_name = f"marc_{name}"
@@ -35,8 +36,18 @@ for name, codepoint, size, x, y in logos:
     transform = (scale, 0, 0, -scale, 205.5 - x * scale, 818 + y * scale)
     parse_path(path.attrib["d"], TransformPen(Cu2QuPen(pen, max_err=1, reverse_direction=True), transform))
     font.setGlyphOrder(font.getGlyphOrder() + [glyph_name])
-    font["glyf"][glyph_name] = pen.glyph()
-    font["hmtx"][glyph_name] = (1411, 205)
+    glyph = pen.glyph()
+    if name == "woday":
+        glyph.recalcBounds(font["glyf"])
+        # Center the actual outline, including its side bearings and baseline.
+        centered = TTGlyphPen(None)
+        offset = (round((1411 - glyph.xMin - glyph.xMax) / 2),
+                  round((636 - glyph.yMin - glyph.yMax) / 2) + 125)
+        glyph.draw(TransformPen(centered, (1, 0, 0, 1, *offset)), font["glyf"])
+        glyph = centered.glyph()
+        glyph.recalcBounds(font["glyf"])
+    font["glyf"][glyph_name] = glyph
+    font["hmtx"][glyph_name] = (1411, glyph.xMin if name == "woday" else 205)
     for table in font["cmap"].tables:
         if table.isUnicode():
             table.cmap[codepoint] = glyph_name

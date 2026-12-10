@@ -3,6 +3,9 @@
 ### START-OF-ICON-MAP
 function __icon_map() {
     case "$1" in
+   "Woday")
+        icon_result=$'\356\277\275' # U+EFFD, Woday mascot in Marc SketchyBar App Icons
+        ;;
    "Thincast Remote Desktop Client")
         icon_result=$'\356\277\276' # U+EFFE, Thincast logo in Marc SketchyBar App Icons
         ;;
