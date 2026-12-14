@@ -102,6 +102,7 @@ require("dms.cursor")
 require("dms.binds")
 require("dms.binds-user")
 require("dms.monitor-hooks")
+pcall(require, "dms.tablet")
 require("dms.windowrules")
 pcall(require, "/home/marc/.config/hypr/openwhispr-binds.lua")
 {{ if eq .chezmoi.hostname "bagend" -}}
