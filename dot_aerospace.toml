@@ -67,6 +67,11 @@ key-mapping.preset = 'qwerty'
 # on-focused-monitor-changed = ['move-mouse monitor-lazy-center']
 # on-focus-changed = "move-mouse window-lazy-center"
 
+# Float Tecplot 360 EX before any workspace routing rules can run.
+[[on-window-detected]]
+if = "test %{app-bundle-id} ~= '^(tec360_app|360_app)$' || test %{app-name} ~= '^Tecplot 360 EX( |$)'"
+run = "layout floating"
+
 # FieldView (every installed version shares this bundle id): never tile or resize.
 # AeroSpace has no true "ignore"; floating is the closest.
 [[on-window-detected]]
