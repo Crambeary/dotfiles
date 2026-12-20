@@ -238,6 +238,8 @@ hl.bind("SUPER + Backspace", hl.dsp.exec_cmd([[
   fi
 ]]), { description = "Toggle transparency on active window" })
 
+hl.bind("SUPER + ALT + M", hl.dsp.exec_cmd("midscroll-toggle"), { description = "Toggle middle-mouse scrolling (midscroll)" })
+
 -- Toggle Wallpaper Carousel
 hl.bind("SUPER + ALT + W", hl.dsp.exec_cmd("dms ipc call wallpaperCarousel toggle"))
 
