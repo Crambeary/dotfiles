@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Toggle the midscroll (middle-mouse autoscroll) daemon and notify.
+if systemctl is-active --quiet midscroll.service; then
+  action=stop state=off
+else
+  action=start state=on
+fi
+
+if sudo -n /usr/bin/systemctl "$action" midscroll.service; then
+  notify-send "Middle-mouse scrolling" "Midscroll is $state"
+else
+  notify-send "Middle-mouse scrolling" "Could not turn midscroll $state"
+fi
