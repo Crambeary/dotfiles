@@ -9,12 +9,16 @@
 # reinstalls herdr's self-managed preview build under
 # %LOCALAPPDATA%\Programs\Herdr and puts it on PATH ahead of this one. Use
 # `mise upgrade herdr`.
+# Agent harnesses skip the minimum release age so new versions install the day
+# they ship.
+[settings]
+minimum_release_age_excludes = ["claude", "codex", "opencode"]
+
 [tools]
 herdr = "latest"
 fd = "latest"
 fnox = "latest"
 jq = "latest"
-"aqua:earendil-works/pi" = "latest"
 opencode = "latest"
 ripgrep = "latest"
 rtk = "latest"
